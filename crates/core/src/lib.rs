@@ -12,6 +12,7 @@ pub mod launcher;
 pub mod media;
 pub mod pomodoro;
 pub mod night;
+pub mod notify;
 pub mod settings;
 pub mod theme;
 pub mod update;

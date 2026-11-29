@@ -540,7 +540,7 @@ pub fn show_taskbar(state: Option<u32>) {
 // ───── Windows pages ─────
 /// Opens one of a fixed set of Windows settings pages (the "more settings" links in Ronin's popups).
 pub fn open_settings(page: &str) {
-    const PAGES: [&str; 11] = ["sound", "network-wifi", "network-status", "bluetooth", "display", "batterysaver", "powersleep", "crossdevice", "easeofaccess", "network-mobilehotspot", "nightlight"];
+    const PAGES: [&str; 12] = ["sound", "network-wifi", "network-status", "bluetooth", "display", "batterysaver", "powersleep", "crossdevice", "easeofaccess", "network-mobilehotspot", "nightlight", "privacy-notifications"];
     if !PAGES.contains(&page) { return }
     let uri = HSTRING::from(format!("ms-settings:{page}"));
     unsafe { let _ = windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &uri, None, None, SW_SHOWNORMAL); }
