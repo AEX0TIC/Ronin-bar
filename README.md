@@ -27,6 +27,7 @@ It's a single `.exe` with no admin rights and no extra apps to install (no Glaze
 - [The bar](#the-bar)
 - [Media notch](#media-notch)
 - [Focus timer](#focus-timer)
+- [Notification centre](#notification-centre)
 - [Wi-Fi and Bluetooth](#wi-fi-and-bluetooth)
 - [Quick settings](#quick-settings)
 - [Always in sync with Windows](#always-in-sync-with-windows)
@@ -56,6 +57,7 @@ It's a single `.exe` with no admin rights and no extra apps to install (no Glaze
 | 5 | **Wi-Fi · Bluetooth · quick settings** | Three icons, each with its own popup: **Wi-Fi**, **Bluetooth** (see [Wi-Fi and Bluetooth](#wi-fi-and-bluetooth)) and **quick settings** | Hover Wi-Fi for the network and its signal. Wi-Fi dims when you're offline; Bluetooth dims when it's off |
 | 6 | **Battery** | **Battery**: charge, time left, battery saver, brightness | A bolt while charging |
 | 7 | **Sound** | **Sound**: volume slider and mute | Scroll to change the volume, right-click to mute |
+| + | **Bell** | **Notification centre** (see [Notification centre](#notification-centre)) | Shows how many notifications are new; lit in your theme's colour while any are |
 | 8 | **Wallpapers · themes · settings** | Opens that page of the Ronin panel | Right-click wallpapers for the next one |
 | 9 | **Power** | **Power menu**: lock, sleep, sign out, restart, shut down | Asks before anything except lock |
 
@@ -95,6 +97,19 @@ Click the stopwatch on the bar. Choose how you want to work:
 - While it runs, the bar shows the task and the time: `Write the report · 24:59`, with hours once there are any (`1:30:00`). During a break, or when a timer is done, the stopwatch turns your theme's colour.
 - **Pause** keeps the time you've done; **Start** carries on from there. **Reset** starts again and keeps your task.
 - Your choice (Pomodoro round or timer length) is remembered for next time.
+
+## Notification centre
+
+Click the **bell** for the notifications Windows keeps for you: Discord, Mail, Teams, WhatsApp, your browser and any other app. The bell shows how many arrived since you last looked.
+
+| | |
+|---|---|
+| **The list** | Grouped by app (with its icon), the app with the newest notification first; each one shows its title, message and how long ago it came |
+| **Click a notification** | Opens its app and removes the notification |
+| **×** | On a notification: dismisses it. Next to an app's name: clears that app's notifications. **Clear all** clears everything |
+| **In step with Windows** | Dismissing or clearing here removes them from Windows' own notification centre too; new ones show up within a few seconds |
+
+The first time you open it, Windows asks whether Ronin Bar may read your notifications (it never sends them anywhere). If you said no, turn on **Notification access** in Settings → Privacy & security → Notifications; the centre has a button that opens that page.
 
 ## Wi-Fi and Bluetooth
 
