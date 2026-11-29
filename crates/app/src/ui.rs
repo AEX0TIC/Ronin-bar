@@ -1,6 +1,6 @@
 //! The dock across the top of the screen and its control panel.
 use crate::glyph::{self, Glyph};
-use crate::{bt, dock, download, install, media, net, store::Store, sys, update, worker};
+use crate::{bt, dock, download, install, media, net, notify, store::Store, sys, update, worker};
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2};
 use ronin_core::settings::{Settings, AUTO_CHANGE_CHOICES};
 use ronin_core::theme::{self, Theme, THEMES};
@@ -8,7 +8,7 @@ use ronin_core::wallhaven::{self, Wallpaper, COLLECTIONS, PER_COLLECTION};
 use ronin_core::{art, dock as pins, github};
 use ronin_core::pomodoro::{Mode, Phase, Pomodoro, PRESETS};
 use ronin_core::edge::{Edge, EDGES};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc::Sender, Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -32,7 +32,7 @@ enum Tab { Wallpapers, Themes, Settings }
 
 /// Ronin's own popups, opened from the bar in place of Windows' flyouts.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Popup { Launcher, Calendar, Sound, Power, Battery, Network, Bluetooth, Quick, Update, Focus, Media }
+enum Popup { Launcher, Calendar, Sound, Power, Battery, Network, Bluetooth, Quick, Update, Focus, Media, Notes }
 
 /// The pages of the quick settings popup.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,6 +142,12 @@ pub struct Bar {
     media_tex: Option<(u64, egui::TextureHandle)>,
     media_seek: Option<f32>,
     media_last: Option<media::Media>,
+    /// Windows' notifications (their own thread), the ones already seen in the centre (the bell
+    /// counts the rest), and each app's icon on the GPU.
+    notes: notify::Shared,
+    notes_tx: Sender<notify::NoteCmd>,
+    notes_seen: HashSet<u32>,
+    note_tex: HashMap<String, (usize, egui::TextureHandle)>,
     focus_draft: String,
     tab: Tab,
     confirm: Option<Confirm>,
@@ -164,7 +170,7 @@ pub struct Bar {
 }
 
 fn popup_size(p: Popup) -> (f32, f32) {
-    match p { Popup::Launcher => (440.0, 600.0), Popup::Calendar => (330.0, 392.0), Popup::Sound => (330.0, 178.0), Popup::Power => (300.0, 330.0), Popup::Battery => (330.0, 280.0), Popup::Network => (360.0, 470.0), Popup::Bluetooth => (360.0, 470.0), Popup::Quick => (3.0 * TILE_W + 2.0 * TILE_GAP + 32.0, 520.0), Popup::Update => (400.0, 430.0), Popup::Focus => (340.0, 400.0), Popup::Media => (360.0, 196.0) }
+    match p { Popup::Launcher => (440.0, 600.0), Popup::Calendar => (330.0, 392.0), Popup::Sound => (330.0, 178.0), Popup::Power => (300.0, 330.0), Popup::Battery => (330.0, 280.0), Popup::Network => (360.0, 470.0), Popup::Bluetooth => (360.0, 470.0), Popup::Quick => (3.0 * TILE_W + 2.0 * TILE_GAP + 32.0, 520.0), Popup::Update => (400.0, 430.0), Popup::Focus => (340.0, 400.0), Popup::Media => (360.0, 196.0), Popup::Notes => (380.0, 540.0) }
 }
 
 /// The focus timer as the settings describe it: a Pomodoro round, or a timer of the saved length.
@@ -221,6 +227,7 @@ impl Bar {
         let (net, net_tx) = net::start(cc.egui_ctx.clone());
         let (media, media_tx) = media::start(cc.egui_ctx.clone());
         let (bt, bt_tx) = bt::start(cc.egui_ctx.clone());
+        let (notes, notes_tx) = notify::start(cc.egui_ctx.clone());
         let catalog = Arc::new(Mutex::new(store.load_catalog()));
         let originals = Arc::new(Mutex::new(Vec::new()));
         let packs = Arc::new(Mutex::new(store.load_packs()));
@@ -234,7 +241,7 @@ impl Bar {
         let long_ago = sys::ago(Duration::from_secs(5));
         let pomodoro_init = focus_timer(&settings);
         Bar { store, settings, catalog, originals, packs, pack_states: Default::default(), progress, fetching: None, fetched: Arc::new(Mutex::new(None)), wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
-              popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
+              popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
               confirm: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
     }
@@ -274,6 +281,7 @@ impl Bar {
         if p == Popup::Network { self.net_scan_at = sys::ago(Duration::from_secs(60)); }
         if p == Popup::Quick { self.quick_view = QuickView::Main; self.quick_note = None; self.sticky = sys::sticky_keys(); }
         if p == Popup::Launcher { self.search.clear(); self.launcher_sel = 0; self.show_hidden = false; self.load_apps(); }
+        if p == Popup::Notes { let _ = self.notes_tx.send(notify::NoteCmd::AskAccess); let _ = self.notes_tx.send(notify::NoteCmd::Refresh); }
     }
 
     fn close_popup(&mut self) {
@@ -824,6 +832,13 @@ impl Bar {
         if wall.clicked() { self.open(Tab::Wallpapers); }
         if wall.secondary_clicked() { self.step_wallpaper(1); }
         self.divider(ui);
+        // Notifications: a bell, with how many arrived since the centre was last opened.
+        let (fresh, allowed) = self.notes.lock().map(|n| (ronin_core::notify::unseen(&n.notes, &self.notes_seen), n.access == notify::Access::Allowed)).unwrap_or((0, false));
+        let badge = ronin_core::notify::badge(fresh);
+        let tip = match fresh { 0 => "Notifications".to_string(), 1 => "1 new notification".to_string(), n => format!("{n} new notifications") };
+        let bell = if fresh > 0 { accent } else if allowed { fg } else { muted };
+        let r = self.chip(ui, badge, self.popup == Some(Popup::Notes), |p, g| glyph::draw(p, g, Glyph::Bell, bell)).on_hover_text(tip);
+        if r.clicked() { self.toggle_popup(Popup::Notes, self.along(r.rect)); }
         if let Some((v, m)) = s.volume {
             let text = if m { "mute".to_string() } else { format!("{:.0}", v * 100.0) };
             let r = self.chip(ui, Some(text), self.popup == Some(Popup::Sound), |p, g| glyph::volume(p, g, v, m, fg));
@@ -1874,6 +1889,127 @@ impl Bar {
         self.settings_link(ui, "Power & battery settings", "batterysaver");
     }
 
+    /// An app's icon in the notification centre, uploaded once (again only if it changes).
+    fn note_icon(&mut self, ctx: &egui::Context, key: &str, art: Option<&media::Art>) -> Option<egui::TextureHandle> {
+        let art = art?;
+        let ptr = Arc::as_ptr(art) as usize;
+        if let Some((p, tex)) = self.note_tex.get(key) { if *p == ptr { return Some(tex.clone()) } }
+        let tex = ctx.load_texture(format!("ronin-note-{key}"), egui::ColorImage::from_rgba_unmultiplied([art.0, art.1], &art.2), egui::TextureOptions::LINEAR);
+        self.note_tex.insert(key.to_string(), (ptr, tex.clone()));
+        Some(tex)
+    }
+
+    /// The notification centre: Windows' notifications, grouped by app, newest first. Click one to
+    /// open its app; × dismisses it (from Windows too).
+    fn pop_notes(&mut self, ui: &mut egui::Ui) {
+        use ronin_core::notify as n;
+        let t = self.theme();
+        let st = self.notes.lock().map(|s| s.clone()).unwrap_or_default();
+        // Everything shown while the centre is open counts as seen.
+        self.notes_seen.extend(st.notes.iter().map(|n| n.id));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Notifications").strong().size(15.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !st.notes.is_empty() && ui.add(egui::Button::new(RichText::new("Clear all").size(12.0)).small()).clicked() {
+                    let _ = self.notes_tx.send(notify::NoteCmd::ClearAll);
+                    if let Ok(mut s) = self.notes.lock() { s.notes.clear(); }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        let muted = |text: &str| RichText::new(text.to_string()).color(c(t.muted)).size(12.5);
+        match st.access {
+            notify::Access::Checking => { ui.label(muted("Reading your notifications…")); return }
+            notify::Access::Ask => {
+                ui.label(muted("Ronin Bar can show the notifications Windows keeps (Discord, Mail, Teams, your browser…) here. Windows asks you once."));
+                ui.add_space(6.0);
+                if ui.button("Allow").clicked() { let _ = self.notes_tx.send(notify::NoteCmd::AskAccess); }
+                self.settings_link(ui, "Notification privacy settings", "privacy-notifications");
+                return
+            }
+            notify::Access::Denied => {
+                ui.label(muted("Notification access is turned off. Turn on \"Notification access\" for apps in Windows Settings, then open this again."));
+                ui.add_space(6.0);
+                if ui.button("Open privacy settings").clicked() { sys::open_settings("privacy-notifications"); }
+                return
+            }
+            notify::Access::Unavailable => {
+                ui.label(muted("This version of Windows doesn't let desktop apps read notifications."));
+                return
+            }
+            notify::Access::Allowed => {}
+        }
+        if st.notes.is_empty() {
+            ui.add_space(40.0);
+            ui.vertical_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                glyph::draw(ui.painter(), r, Glyph::Bell, c(t.muted));
+                ui.add_space(6.0);
+                ui.label(muted("No new notifications"));
+            });
+            return
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let ctx = ui.ctx().clone();
+        let mut dismiss: Vec<u32> = Vec::new();
+        let mut clear: Option<Vec<u32>> = None;
+        let mut open: Option<(String, u32)> = None;
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            for (key, list) in n::by_app(&st.notes) {
+                let tex = self.note_icon(&ctx, &key, st.icons.get(&key));
+                // The app: its icon, its name and × to clear all of its notifications.
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                    match &tex {
+                        Some(tex) => { ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+                        None => glyph::draw(ui.painter(), r, Glyph::Apps, c(t.muted)),
+                    }
+                    ui.label(RichText::new(&list[0].app).size(12.5).color(c(t.muted)).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(egui::Button::new(RichText::new("×").size(14.0).color(c(t.muted))).frame(false)).on_hover_text("Clear this app's notifications").clicked() {
+                            clear = Some(list.iter().map(|n| n.id).collect());
+                        }
+                    });
+                });
+                for note in &list {
+                    // One card: title and time on top, the message below.
+                    let card = egui::Frame::new().fill(c(t.surface)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        // The time first (from the right, leaving room for ×), then the title in what is left.
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(18.0);
+                            ui.label(RichText::new(n::ago(now, note.at)).size(11.0).color(c(t.muted)));
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(egui::Label::new(RichText::new(&note.title).strong().size(13.0).color(c(t.fg))).truncate());
+                            });
+                        });
+                        if !note.body.is_empty() {
+                            ui.add(egui::Label::new(RichText::new(&note.body).size(12.0).color(c(t.muted))).wrap());
+                        }
+                    }).response;
+                    let r = ui.interact(card.rect, ui.scope_id().with(("note", note.id)), Sense::click());
+                    if r.hovered() { ui.painter().rect_stroke(card.rect, 10.0, Stroke::new(1.0, c(t.accent).gamma_multiply(0.6)), egui::StrokeKind::Inside); }
+                    if r.clicked() && !note.app_id.is_empty() { open = Some((note.app_id.clone(), note.id)); }
+                    // × in the card's corner, above the click area.
+                    let x = Rect::from_min_size(pos2(card.rect.right() - 24.0, card.rect.top() + 4.0), Vec2::splat(20.0));
+                    if ui.put(x, egui::Button::new(RichText::new("×").size(13.0).color(c(t.muted))).frame(false)).on_hover_text("Dismiss").clicked() { dismiss.push(note.id); }
+                    ui.add_space(4.0);
+                }
+                ui.add_space(8.0);
+            }
+        });
+        // Shown gone at once; the thread removes them from Windows a moment later.
+        let mut gone: Vec<u32> = dismiss.clone();
+        if let Some(ids) = clear { gone.extend(&ids); let _ = self.notes_tx.send(notify::NoteCmd::Clear(ids)); }
+        for id in dismiss { let _ = self.notes_tx.send(notify::NoteCmd::Dismiss(id)); }
+        if let Some((app_id, id)) = open {
+            gone.push(id);
+            let _ = self.notes_tx.send(notify::NoteCmd::Dismiss(id));
+            self.launch_app(&format!("{}{}", ronin_core::dock::APP_PREFIX, app_id));
+        }
+        if !gone.is_empty() { if let Ok(mut s) = self.notes.lock() { s.notes.retain(|n| !gone.contains(&n.id)); } }
+    }
+
     fn pop_power(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Power").strong().size(15.0));
         ui.add_space(8.0);
@@ -2130,7 +2266,7 @@ impl Bar {
             };
             egui::Frame::new().fill(c(t.bg)).stroke(Stroke::new(1.0, c(t.accent).gamma_multiply(0.5))).inner_margin(16.0).show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
-                match p { Popup::Launcher => self.pop_launcher(ui), Popup::Calendar => self.pop_calendar(ui), Popup::Sound => self.pop_sound(ui), Popup::Power => self.pop_power(ui), Popup::Battery => self.pop_battery(ui), Popup::Network => self.pop_network(ui), Popup::Bluetooth => self.pop_bluetooth(ui), Popup::Quick => self.pop_quick(ui), Popup::Update => self.pop_update(ui), Popup::Focus => self.pop_focus(ui), Popup::Media => self.pop_media(ui) }
+                match p { Popup::Launcher => self.pop_launcher(ui), Popup::Calendar => self.pop_calendar(ui), Popup::Sound => self.pop_sound(ui), Popup::Power => self.pop_power(ui), Popup::Battery => self.pop_battery(ui), Popup::Network => self.pop_network(ui), Popup::Bluetooth => self.pop_bluetooth(ui), Popup::Quick => self.pop_quick(ui), Popup::Update => self.pop_update(ui), Popup::Focus => self.pop_focus(ui), Popup::Media => self.pop_media(ui), Popup::Notes => self.pop_notes(ui) }
             });
             // Closes on Escape, or when you click anywhere else, like a desktop panel's menus.
             ui.ctx().input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape)

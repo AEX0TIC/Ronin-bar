@@ -12,6 +12,7 @@
 #[cfg(windows)] mod install;
 #[cfg(windows)] mod media;
 #[cfg(windows)] mod net;
+#[cfg(windows)] mod notify;
 #[cfg(windows)] mod store;
 #[cfg(windows)] mod sys;
 #[cfg(windows)] mod ui;
