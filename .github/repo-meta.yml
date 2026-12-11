@@ -1,0 +1,20 @@
+# GitHub "About" metadata for this repository.
+# Apply with: gh repo edit AEX0TIC/Ronin-bar --description "..." --add-topic ...
+description: >-
+  A slim, Linux-style top bar that replaces the Windows 10/11 taskbar: launcher, dock,
+  media notch, Wi-Fi, Bluetooth, quick settings, notifications, 1,500+ wallpapers and
+  9 themes in one small Rust .exe. No admin rights.
+homepage: https://github.com/AEX0TIC/Ronin-bar/releases/latest
+topics:
+  - windows
+  - taskbar
+  - taskbar-replacement
+  - status-bar
+  - top-bar
+  - desktop-customization
+  - ricing
+  - wallpaper
+  - rust
+  - egui
+  - windows-11
+  - windows-10
