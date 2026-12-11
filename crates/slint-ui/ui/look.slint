@@ -1,0 +1,49 @@
+// Ronin Bar's look: the theme's colours (set from Rust on start) and the motion every part shares.
+
+export global Palette {
+    in property <color> bg: #0d0f14;
+    in property <color> surface: #1b1e27;
+    in property <color> fg: #ece8e1;
+    in property <color> muted: #8b909a;
+    in property <color> accent: #d7263d;
+    // The LED board: the background pressed darker.
+    in property <color> board: #07080b;
+    in property <bool> dark: true;
+}
+
+export global Motion {
+    out property <duration> quick: 150ms;
+    out property <duration> enter: 200ms;
+    out property <duration> grow: 280ms;
+}
+
+// A line icon on a 24 × 24 grid.
+export component Icon inherits Path {
+    in property <color> tint: Palette.fg;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: 16px;
+    height: 16px;
+    stroke: tint;
+    stroke-width: 1.6px;
+    fill: transparent;
+}
+
+// A filled icon on a 24 × 24 grid.
+export component SolidIcon inherits Path {
+    in property <color> tint: Palette.fg;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: 16px;
+    height: 16px;
+    fill: tint;
+}
+
+export component Divider inherits Rectangle {
+    width: 13px;
+    Rectangle {
+        width: 1px;
+        height: 14px;
+        background: Palette.fg.with-alpha(0.12);
+    }
+}

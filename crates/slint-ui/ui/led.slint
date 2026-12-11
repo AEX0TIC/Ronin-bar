@@ -1,0 +1,65 @@
+import { Palette } from "look.slint";
+
+// A small LED destination board: the text is lit in the accent colour behind a fine dot grid,
+// and when it is longer than the board it runs from right to left like the sign on a bus,
+// fading in and out at both ends.
+export component LedBoard inherits Rectangle {
+    in property <string> text;
+    in property <color> led: Palette.accent;
+    property <length> pad: 6px;
+    property <length> text-w: label.preferred-width;
+    property <bool> runs: text-w > root.width - 2 * pad;
+    // One lap is the text and a gap of a few characters; 34 px a second.
+    property <length> lap: text-w + 56px;
+    property <length> off: runs ? mod(animation-tick() / 1ms * 0.034px, lap) : 0px;
+
+    background: Palette.board;
+    border-radius: 5px;
+    clip: true;
+
+    label := Text {
+        text: root.text;
+        color: root.led;
+        font-family: "Consolas";
+        font-size: 12px;
+        vertical-alignment: center;
+        height: root.height;
+        x: root.runs ? root.pad - root.off : (root.width - self.preferred-width) / 2;
+    }
+
+    if root.runs: Text {
+        text: root.text;
+        color: root.led;
+        font-family: "Consolas";
+        font-size: 12px;
+        vertical-alignment: center;
+        height: root.height;
+        x: label.x + root.lap;
+    }
+
+    // The dot grid: thin dark lines every 3 px each way turn the letters into lamps.
+    for i in floor(root.width / 3px): Rectangle {
+        x: 1.5px + i * 3px;
+        width: 1px;
+        height: root.height;
+        background: Palette.board.with-alpha(0.55);
+    }
+    for j in floor(root.height / 3px): Rectangle {
+        y: 1.5px + j * 3px;
+        height: 1px;
+        width: root.width;
+        background: Palette.board.with-alpha(0.55);
+    }
+
+    // Letters slide in and out of darkness at the two ends.
+    if root.runs: Rectangle {
+        x: 0;
+        width: 14px;
+        background: @linear-gradient(90deg, Palette.board 0%, Palette.board.with-alpha(0) 100%);
+    }
+    if root.runs: Rectangle {
+        x: root.width - 14px;
+        width: 14px;
+        background: @linear-gradient(90deg, Palette.board.with-alpha(0) 0%, Palette.board 100%);
+    }
+}

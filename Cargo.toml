@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/app"]
+members = ["crates/core", "crates/app", "crates/slint-ui"]
 # The app needs a GPU window; `cargo test` on any OS builds only the core.
 default-members = ["crates/core"]
 

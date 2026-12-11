@@ -1,0 +1,157 @@
+import { Palette, Motion, SolidIcon } from "look.slint";
+
+// A round transport button: the middle one (play / pause) is larger and filled with the accent.
+component RoundButton inherits Rectangle {
+    in property <bool> main;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: root.main ? 40px : 32px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.main ? (ta.pressed ? Palette.accent.darker(0.2) : ta.has-hover ? Palette.accent.brighter(0.12) : Palette.accent)
+        : (ta.has-hover && root.enabled ? Palette.surface : Palette.surface.with-alpha(0));
+    animate background { duration: Motion.quick; easing: ease-out; }
+    opacity: root.enabled ? 1 : 0.35;
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+// The media player: the picture beside the title, artist and app, a progress bar that glides with
+// the music (click it to jump), and previous · play / pause · next. It rises into place as it opens.
+export component PlayerWindow inherits Window {
+    in property <string> track;
+    in property <string> artist;
+    in property <string> app;
+    in property <image> art;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <string> position;
+    in property <string> length;
+    in property <bool> can-prev;
+    in property <bool> can-next;
+    in property <bool> can-seek;
+    callback toggle();
+    callback next();
+    callback prev();
+    callback seek(float);
+    callback close();
+
+    property <bool> shown: false;
+    init => { self.shown = true; }
+
+    title: "Ronin Bar · Slint player";
+    no-frame: true;
+    always-on-top: true;
+    width: 360px;
+    height: 196px;
+    background: Palette.bg;
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.close(); return accept; }
+            if e.text == " " { root.toggle(); return accept; }
+            reject
+        }
+    }
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Palette.fg.with-alpha(0.08);
+    }
+
+    content := Rectangle {
+        x: 16px;
+        width: root.width - 32px;
+        height: root.height - 32px;
+        y: root.shown ? 16px : 24px;
+        opacity: root.shown ? 1 : 0;
+        animate y, opacity { duration: Motion.enter; easing: ease-out; }
+
+        // The picture and what is playing.
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 72px;
+            height: 72px;
+            border-radius: 12px;
+            clip: true;
+            background: Palette.surface;
+            Image { source: root.art; width: parent.width; height: parent.height; image-fit: cover; }
+        }
+        VerticalLayout {
+            x: 86px;
+            y: 4px;
+            width: parent.width - 86px;
+            height: 64px;
+            spacing: 3px;
+            alignment: start;
+            Text { text: root.track; font-size: 14.5px; font-weight: 700; color: Palette.fg; overflow: elide; }
+            if root.artist != "": Text { text: root.artist; font-size: 12.5px; color: Palette.muted; overflow: elide; }
+            Text { text: root.app; font-size: 11px; color: Palette.muted.with-alpha(0.8); overflow: elide; }
+        }
+
+        // The progress bar, with the time on either side.
+        Text { x: 0; y: 86px; text: root.position; font-size: 11px; color: Palette.muted; font-family: "Consolas"; }
+        Text { x: parent.width - self.preferred-width; y: 86px; text: root.length; font-size: 11px; color: Palette.muted; font-family: "Consolas"; }
+        track := TouchArea {
+            x: 44px;
+            y: 84px;
+            width: parent.width - 88px;
+            height: 18px;
+            enabled: root.can-seek;
+            mouse-cursor: root.can-seek ? pointer : default;
+            clicked => { root.seek(clamp(self.mouse-x / self.width, 0, 1)); }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: track.has-hover ? 6px : 4px;
+                animate height { duration: Motion.quick; }
+                border-radius: self.height / 2;
+                background: Palette.surface;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.progress, 0, 1);
+                    animate width { duration: 120ms; easing: linear; }
+                    border-radius: parent.border-radius;
+                    background: Palette.accent;
+                }
+            }
+        }
+
+        // Previous · play / pause · next.
+        HorizontalLayout {
+            y: parent.height - 42px;
+            height: 42px;
+            alignment: center;
+            spacing: 18px;
+            VerticalLayout {
+                alignment: center;
+                RoundButton {
+                    enabled: root.can-prev;
+                    clicked => { root.prev(); }
+                    SolidIcon { tint: Palette.fg; commands: "M 6 5 L 8 5 L 8 19 L 6 19 Z M 19 5 L 10 12 L 19 19 Z"; }
+                }
+            }
+            RoundButton {
+                main: true;
+                clicked => { root.toggle(); }
+                SolidIcon {
+                    tint: Palette.bg;
+                    width: 18px;
+                    height: 18px;
+                    commands: root.playing ? "M 6 5 L 10 5 L 10 19 L 6 19 Z M 14 5 L 18 5 L 18 19 L 14 19 Z" : "M 8 5 L 19 12 L 8 19 Z";
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                RoundButton {
+                    enabled: root.can-next;
+                    clicked => { root.next(); }
+                    SolidIcon { tint: Palette.fg; commands: "M 5 5 L 14 12 L 5 19 Z M 16 5 L 18 5 L 18 19 L 16 19 Z"; }
+                }
+            }
+        }
+    }
+}
