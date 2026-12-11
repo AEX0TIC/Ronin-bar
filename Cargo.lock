@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "ronin-bar"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "eframe",
  "egui_extras",
@@ -3967,7 +3967,7 @@ dependencies = [
 
 [[package]]
 name = "ronin-bar-slint"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "image",
  "ronin-core",
@@ -3982,7 +3982,7 @@ dependencies = [
 
 [[package]]
 name = "ronin-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "serde",
  "serde_json",
