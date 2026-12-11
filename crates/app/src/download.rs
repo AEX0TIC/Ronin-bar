@@ -1,5 +1,5 @@
 //! Downloads wallpaper previews from Wallhaven in the background, each full picture when it is
-//! chosen, and draws the built-in Ronin wallpapers.
+//! chosen (or just before, while the pointer rests on it), and draws the built-in Ronin wallpapers.
 use crate::store::{write_atomic, Store};
 use ronin_core::wallhaven::{self, Wallpaper, COLLECTIONS, MAX_BYTES, PER_COLLECTION};
 use std::sync::{Arc, Mutex};
@@ -66,6 +66,13 @@ pub fn run(store: Arc<Store>, catalog: Arc<Mutex<Vec<Wallpaper>>>, progress: Arc
     std::thread::spawn(move || {
         let set = |f: &dyn Fn(&mut Progress)| { if let Ok(mut p) = progress.lock() { f(&mut p); } wake.request_repaint(); };
         set(&|p| { p.running = true; p.error = None; p.done = 0; p.total = COLLECTIONS.len() * PER_COLLECTION; });
+        // Collections an older version had and this one no longer lists go (except the one in use).
+        if let Ok(mut l) = catalog.lock() {
+            let (gone, rest): (Vec<Wallpaper>, Vec<Wallpaper>) = l.drain(..).partition(|w| !wallhaven::is_current(w) && w.id != keep);
+            *l = rest;
+            for w in gone { let _ = std::fs::remove_file(store.thumb_file(&w)); let _ = std::fs::remove_file(store.wallpaper_file(&w)); }
+            store.save_catalog(&l);
+        }
         let agent = agent();
         let mut errors = Vec::new();
         for c in COLLECTIONS {
@@ -105,19 +112,23 @@ fn fetch_preview(agent: &ureq::Agent, store: &Store, w: &Wallpaper) -> Result<()
     write_atomic(&store.thumb_file(w), &thumb).map_err(|e| e.to_string())
 }
 
-/// What a full-picture download ended with: the wallpaper id, and an error if it failed.
-pub type Fetched = Arc<Mutex<Option<(String, Result<(), String>)>>>;
+/// Full-picture downloads that ended: the wallpaper id, and an error if it failed.
+pub type Fetched = Arc<Mutex<Vec<(String, Result<(), String>)>>>;
+/// Ids whose full picture is downloading now.
+pub type InFlight = Arc<Mutex<std::collections::HashSet<String>>>;
 
 /// Downloads one wallpaper's full picture in the background, straight away, and wakes the bar
-/// the moment it is in.
-pub fn full(store: Arc<Store>, w: Wallpaper, done: Fetched, wake: eframe::egui::Context) {
+/// the moment it is in. Does nothing if that picture is already on its way.
+pub fn full(store: Arc<Store>, w: Wallpaper, done: Fetched, inflight: InFlight, wake: eframe::egui::Context) {
+    if !inflight.lock().map(|mut f| f.insert(w.id.clone())).unwrap_or(false) { return }
     std::thread::spawn(move || {
         let r = (|| {
             let bytes = get(&agent(), &w.url, MAX_BYTES as u64 + 1, Duration::ZERO)?;
             if !wallhaven::is_image(&bytes) { return Err(format!("{}: not a JPEG/PNG image", w.id)) }
             write_atomic(&store.wallpaper_file(&w), &bytes).map_err(|e| e.to_string())
         })();
-        if let Ok(mut d) = done.lock() { *d = Some((w.id, r)); }
+        if let Ok(mut f) = inflight.lock() { f.remove(&w.id); }
+        if let Ok(mut d) = done.lock() { d.push((w.id, r)); }
         wake.request_repaint();
     });
 }
@@ -161,7 +172,7 @@ pub fn originals(store: Arc<Store>, screen: (u32, u32), first_theme: String, rea
 /// Pictures downloaded per click on a category's "get" button.
 pub const BATCH: usize = 24;
 
-/// How far a GitHub pack's download is.
+/// How far a "more wallpapers" download is.
 #[derive(Clone, Debug, Default)]
 pub struct PackProgress {
     pub running: bool,
@@ -169,21 +180,21 @@ pub struct PackProgress {
     pub total: usize,
     pub error: Option<String>,
 }
-pub type PackStates = Arc<Mutex<std::collections::HashMap<String, PackProgress>>>;
+pub type MoreState = Arc<Mutex<PackProgress>>;
 
-/// Pictures of a category downloaded at the same time.
+/// Pictures downloaded at the same time.
 const WORKERS: usize = 4;
 
-/// Downloads the next `BATCH` pictures of a GitHub category that are not here yet (pinned files,
-/// checked to be real images), 4 at a time, and makes their previews here; each joins `ready`
-/// and shows in the panel the moment it is in.
-pub fn pack(store: Arc<Store>, pack: &'static ronin_core::github::Pack, ready: Arc<Mutex<Vec<Wallpaper>>>, states: PackStates, wake: eframe::egui::Context) {
+/// Downloads the next `BATCH` GitHub pictures that are not here yet, one from each category in
+/// turn (pinned files, checked to be real images), 4 at a time, and makes their previews here;
+/// each joins `ready` and shows in the panel the moment it is in.
+pub fn more(store: Arc<Store>, ready: Arc<Mutex<Vec<Wallpaper>>>, state: MoreState, wake: eframe::egui::Context) {
+    if state.lock().map(|s| s.running).unwrap_or(true) { return }
+    if let Ok(mut s) = state.lock() { s.running = true; }
     std::thread::spawn(move || {
-        let list: Vec<Wallpaper> = ronin_core::github::wallpapers(pack).into_iter()
-            .filter(|w| !(store.wallpaper_file(w).is_file() && store.thumb_file(w).is_file()))
-            .take(BATCH).collect();
+        let list = ronin_core::github::next_mixed(|w| store.wallpaper_file(w).is_file() && store.thumb_file(w).is_file(), BATCH);
         let set = |f: &dyn Fn(&mut PackProgress)| {
-            if let Ok(mut m) = states.lock() { f(m.entry(pack.name.to_string()).or_default()); }
+            if let Ok(mut m) = state.lock() { f(&mut m); }
             wake.request_repaint();
         };
         set(&|p| { p.running = true; p.done = 0; p.total = list.len(); p.error = None; });

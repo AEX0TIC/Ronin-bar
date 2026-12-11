@@ -75,7 +75,7 @@ The bar matches each window to the app Windows has it registered as. When a new 
 
 ## Media notch
 
-When anything plays (Spotify, YouTube in Brave or Chrome, Netflix, VLC, Media Player, any app that shows in Windows' own media box), the clock's pill in the middle of the bar **grows into a notch**: the album art or video picture, the title and artist (gliding sideways when it is long), and small bars that move while it plays. When playback stops, it shrinks back to the clock.
+When anything plays (Spotify, YouTube in Brave or Chrome, Netflix, VLC, Media Player, any app that shows in Windows' own media box), the clock's pill in the middle of the bar **grows into a notch**: the album art or video picture, the title and artist on a little LED board that runs along like the sign on a bus when the title is long, and small bars that move while it plays. When playback stops, it shrinks back to the clock.
 
 - **Click the notch** for the player: a large picture, title, artist and app, a progress bar that moves smoothly with the music (click or drag it to jump), and **previous · play / pause · next**.
 - **Middle-click the notch** to play or pause without opening it.
@@ -178,10 +178,10 @@ The popups are kept ready in the background, so they open instantly and update l
 ## Wallpapers
 
 - **9 Ronin originals**, drawn by Ronin Bar itself at your screen's resolution: a lone ronin, a torii gate and a setting sun, one in each theme's colours. They work offline and change along with the theme.
-- **80 anime wallpapers** in 8 collections (Samurai, Anime cars, Anime scenery, Cyberpunk city, Night sky, Cherry blossom, Rainy streets, Sunset). Each collection is the 10 most-favourited of all time on [Wallhaven](https://wallhaven.cc), safe-for-work only.
-- **1,363 more** in 15 categories: Anime, Summer days, Manga ink, Painted art, Nature, Flowers & blossoms, Mountains & aerial, Mist & calm, Dark & dreamy, Minimal & abstract, Monochrome, Cities & spaces, Neon & pixel, Color schemes and Mixed. They come from the community collection [dharmx/walls](https://github.com/dharmx/walls), pinned to one commit so the files can never change, and download in batches of 24 when you click **get**.
+- **204 wallpapers** across 17 themes: Aesthetic, Lo-fi, Anime, Soldiers, Boxing, UFC, Guns, Philosophy, Samurai, Cyberpunk, Neon, Space, Cars, Mountains, Japan, Dark and Minimal. Each theme brings its 12 most-favourited of all time on [Wallhaven](https://wallhaven.cc), safe-for-work only.
+- **1,363 more** from the community collection [dharmx/walls](https://github.com/dharmx/walls), pinned to one commit so the files can never change. **More wallpapers** adds 24 at a time, a mix of every kind.
 
-Previews load as you scroll, and a full picture downloads only when you choose it. Pick previous, next or random, or let the wallpaper change every 15 minutes to 3 hours. The pictures belong to their artists: they're downloaded to your PC for personal use and are not stored in this repository.
+Everything sits in one grid, every theme mixed together, with no categories to open. Previews load as you scroll. Resting the pointer on a picture starts its download, and the next wallpaper is fetched ahead of time, so a click or **Next** changes the wallpaper straight away. Pick previous, next or shuffle, or let the wallpaper change every 15 minutes to 3 hours. The pictures belong to their artists: they're downloaded to your PC for personal use and are not stored in this repository.
 
 ## Themes
 
