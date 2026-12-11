@@ -304,6 +304,7 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 | Version | What changed |
 |---|---|
+| **1.1.1** | The media notch shows again on laptop screens: it moves left when the middle is tight, and the clock drops the date while something plays |
 | **1.1.0** | Drawn with DirectX 12 (OpenGL as a fallback); bus-sign song title in the notch that never overlaps the controls; instant wallpaper changes; one mixed wallpaper grid with 204 wallpapers in 17 themes; safer update check and overflow fixes (thanks @cryogenicdeadfrost) |
 | **1.0.0** | Notification centre with a bell on the bar; a calmer look with rounded, fading popups, sliding switches and steady readings; optional frosted glass on Windows 11; a sharper icon at small sizes |
 | **0.12.4** | Wi-Fi switching fixed after Wi-Fi was turned off; the switch always shows the adapter's real state |
