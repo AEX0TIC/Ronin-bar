@@ -79,7 +79,10 @@ mod tests {
         assert_eq!(ago(100, 100 + 10_000_000), Duration::from_secs(1));
         assert_eq!(ago(200, 100), Duration::ZERO);
         assert_eq!(ticks_from_unix(Duration::ZERO), 116_444_736_000_000_000);
-        assert_eq!(ago(i64::MAX, 0), Duration::from_nanos(u64::MAX));
+        // A future timestamp is inconsistent with "now", so it must produce no elapsed time.
+        assert_eq!(ago(i64::MAX, 0), Duration::ZERO);
+        // The largest positive tick delta must saturate instead of overflowing nanoseconds.
+        assert_eq!(ago(i64::MIN, i64::MAX), Duration::from_nanos(u64::MAX));
         assert_eq!(ticks_from_unix(Duration::MAX), i64::MAX);
         assert_eq!(duration_from_ticks(-1), Duration::ZERO);
         assert_eq!(duration_from_ticks(10_000_000), Duration::from_secs(1));
