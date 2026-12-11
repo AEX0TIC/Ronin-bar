@@ -1,22 +1,63 @@
-<p align="center"><img src="crates/app/assets/ronin.png" width="120" alt="Ronin Bar logo: an open ensō circle cut by a katana"></p>
+<a id="top"></a>
 
-<h1 align="center">Ronin Bar</h1>
+<div align="center">
+  <img src="crates/app/assets/ronin.png" width="110" alt="Ronin Bar logo: an open ensō circle cut by a katana">
 
-<p align="center"><b>A top bar for Windows 10 and 11 that replaces the taskbar.</b><br>
-Apps, quick settings, a calendar, wallpapers and themes, all in one small Rust program.</p>
+  <h1>Ronin Bar</h1>
 
-<p align="center">
-  <a href="https://github.com/AEX0TIC/Ronin-bar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AEX0TIC/Ronin-bar?style=flat-square&color=d1263b"></a>
-  <a href="https://github.com/AEX0TIC/Ronin-bar/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AEX0TIC/Ronin-bar/ci.yml?style=flat-square&label=ci"></a>
-  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a0a0c?style=flat-square">
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-0a0a0c?style=flat-square"></a>
-</p>
+  <p><b>Swap the Windows taskbar for a slim, Linux-style top bar.</b><br>
+  Your apps, quick settings, media, notifications and wallpapers in one small <code>.exe</code>. No admin rights, nothing else to install.</p>
 
-<p align="center"><img src="docs/images/hero.png" alt="Ronin Bar across the top of the screen, over its own Ronin wallpaper: a samurai under a red sun and a torii gate"></p>
+  <p>
+    <a href="https://github.com/AEX0TIC/Ronin-bar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AEX0TIC/Ronin-bar?style=flat-square&color=d1263b"></a>
+    <a href="https://github.com/AEX0TIC/Ronin-bar/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/AEX0TIC/Ronin-bar/total?style=flat-square&color=0a0a0c"></a>
+    <a href="https://github.com/AEX0TIC/Ronin-bar/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AEX0TIC/Ronin-bar/ci.yml?style=flat-square&label=ci"></a>
+    <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a0a0c?style=flat-square">
+    <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-1.87%2B-0a0a0c?style=flat-square&logo=rust">
+    <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-0a0a0c?style=flat-square"></a>
+  </p>
 
-Ronin Bar puts a slim bar across the top of the screen in place of the Windows taskbar, the way a Linux desktop does. It has its own launcher, calendar, quick settings and power menu, so day-to-day controls are one click away and look like one system rather than Windows. Maximised windows sit just below the bar, with their close, minimise and maximise buttons in view.
+  <p>
+    <a href="https://github.com/AEX0TIC/Ronin-bar/releases/latest"><b>Download</b></a> &middot;
+    <a href="#quick-start">Quick start</a> &middot;
+    <a href="#features">Features</a> &middot;
+    <a href="#troubleshooting">Troubleshooting</a> &middot;
+    <a href="#build-from-source">Build from source</a> &middot;
+    <a href="https://github.com/AEX0TIC/Ronin-bar/issues">Report a bug</a>
+  </p>
+</div>
 
-It's a single `.exe` with no admin rights and no extra apps to install (no GlazeWM, Zebar, Windhawk, or similar). It installs into one folder, and updates and uninstalls cleanly.
+<p align="center"><img src="docs/images/preview-synthwave.jpg" alt="Ronin Bar across the top of a Windows desktop, over a neon synthwave sunset wallpaper"></p>
+
+## Why Ronin Bar
+
+The Windows taskbar sits at the bottom, opens Windows' own flyouts, and can't be moved or restyled much. If you like the clean top bar of a Linux desktop or macOS, getting it on Windows usually means stacking tools (GlazeWM, Zebar, Windhawk) and scripts. Ronin Bar does it in one program: it hides the taskbar, draws its own bar and popups, and gives the taskbar back the moment you quit or uninstall.
+
+## Features
+
+- **One bar for everything.** Launcher, dock, clock and calendar, CPU and RAM, Wi-Fi, Bluetooth, battery, sound, notifications and power, each a click away in a popup that matches your theme.
+- **Media notch.** When anything plays (Spotify, YouTube, Netflix, VLC), the clock grows into a notch with album art and a bus-sign title, and opens a full player with seek, play/pause and skip.
+- **Real Wi-Fi and Bluetooth popups.** Connect, disconnect, enter passwords, search, pair and forget devices without opening Windows Settings.
+- **Quick settings.** Airplane mode, night light, hotspot, accessibility, projection, Live captions and screen snip, plus brightness and volume sliders.
+- **Notification centre.** Notifications from every app, grouped and in sync with Windows, behind a bell that counts new ones.
+- **Focus timer.** Pomodoro 25 + 5 or 50 + 10, or a timer of any length, with your task shown on the bar.
+- **Over 1,500 wallpapers.** 204 favourites across 17 themes from Wallhaven plus 1,363 community wallpapers, with instant changes and an auto-rotate timer.
+- **9 themes.** Each colours the bar and every popup, and sets Windows' dark or light mode and accent colour to match.
+- **Stays out of the way.** Hides when a window needs the space or something goes fullscreen, and can sit on the top, bottom, left or right.
+- **Light and safe.** A single 8 MB `.exe`, drawn with DirectX 12 (OpenGL fallback), self-updating with SHA-256 checks, no tracking, no admin rights.
+
+## Looks good on any wallpaper
+
+<p align="center"><img src="docs/images/preview-gallery.jpg" alt="Four previews of Ronin Bar: over an aurora above a mountain lake, a neon city skyline at night, a ringed planet in a nebula, and misty mountains at dawn"></p>
+<p align="center"><sub>The bar is a real screenshot. The wallpapers in these previews were drawn for this README and are free to reuse with it.</sub></p>
+
+## Quick start
+
+1. Download **`Ronin-Bar-<version>.exe`** from [the latest release](https://github.com/AEX0TIC/Ronin-bar/releases/latest).
+2. Run it and confirm. It installs for your account only, hides the taskbar and puts the bar at the top.
+3. Click the Ronin mark (top left) for your apps, or the picture icon (top right) to pick a wallpaper.
+
+To undo everything, use **Settings → Apps → Ronin Bar → Uninstall**. See [Install](#install) and [Uninstall](#uninstall) for the details.
 
 **The name.** A rōnin (浪人) is a samurai with no master. The logo is an ensō, a Zen brush circle, left open (free, bound to no lord) and cut by a katana through the gap.
 
@@ -24,24 +65,11 @@ It's a single `.exe` with no admin rights and no extra apps to install (no Glaze
 
 ## Contents
 
-- [The bar](#the-bar)
-- [Media notch](#media-notch)
-- [Focus timer](#focus-timer)
-- [Notification centre](#notification-centre)
-- [Wi-Fi and Bluetooth](#wi-fi-and-bluetooth)
-- [Quick settings](#quick-settings)
-- [Always in sync with Windows](#always-in-sync-with-windows)
-- [Launcher, calendar and the other popups](#launcher-calendar-and-the-other-popups)
-- [Wallpapers](#wallpapers)
-- [Themes](#themes)
-- [Updates](#updates)
-- [Requirements](#requirements)
-- [Install](#install) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting)
-- [Privacy and safety](#privacy-and-safety)
-- [Build from source](#build-from-source)
-- [Version history](#version-history)
-
----
+- [The bar](#the-bar) · [Media notch](#media-notch) · [Focus timer](#focus-timer) · [Notification centre](#notification-centre)
+- [Wi-Fi and Bluetooth](#wi-fi-and-bluetooth) · [Quick settings](#quick-settings) · [Always in sync with Windows](#always-in-sync-with-windows)
+- [Launcher, calendar and the other popups](#launcher-calendar-and-the-other-popups) · [Wallpapers](#wallpapers) · [Themes](#themes) · [Updates](#updates)
+- [Requirements](#requirements) · [Install](#install) · [Uninstall](#uninstall) · [Troubleshooting](#troubleshooting)
+- [Privacy and safety](#privacy-and-safety) · [Build from source](#build-from-source) · [Version history](#version-history)
 
 ## The bar
 
@@ -185,8 +213,6 @@ Everything sits in one grid, every theme mixed together, with no categories to o
 
 ## Themes
 
-<p align="center"><img src="docs/images/themes.png" alt="The nine themes, each with its own Ronin wallpaper and colours"></p>
-
 There are 9 themes: **Ronin** (ink and crimson), **Sakura Night**, **Neon Tokyo**, **Midnight Gold**, **Ember**, **Oni Violet** and **Jade Temple**, plus two light ones, **Matcha Paper** and **Washi**. A theme colours the bar and every popup, sets Windows' dark or light mode and accent colour, and switches to its matching Ronin wallpaper.
 
 ## Updates
@@ -207,7 +233,7 @@ Only this repository's own release files are accepted, and only if their checksu
 | **Windows** | Windows 10 (version 1903 or newer) or Windows 11, 64-bit |
 | **Rights** | Your normal Windows account; no administrator needed |
 | **Internet** | Only for downloading wallpapers and updates. The bar, popups and Ronin wallpapers work offline |
-| **Disk** | About 6 MB for the program, plus about 2 MB per downloaded wallpaper |
+| **Disk** | About 8 MB for the program, plus about 2 MB per downloaded wallpaper |
 | **Optional hardware** | Wi-Fi adapter for the Wi-Fi popup, Bluetooth adapter for the Bluetooth popup, a laptop screen for the brightness slider (desktop monitors set their brightness on the monitor itself), a second screen for Project |
 | **Windows 11 extras** | Live captions needs Windows 11 22H2 or newer; on older Windows its tile is hidden |
 
@@ -307,6 +333,8 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 Every release, with its download and SHA-256, is on the [Releases](https://github.com/AEX0TIC/Ronin-bar/releases) page.
 
+<p align="right"><a href="#top">Back to top ↑</a></p>
+
 ## Licence
 
-[MIT](LICENSE) © AEX0TIC. Wallpapers belong to their artists.
+[MIT](LICENSE) © AEX0TIC. Wallpapers you download in the app belong to their artists. The preview wallpapers in `docs/images` were made for this project and fall under the same MIT licence.
