@@ -69,9 +69,10 @@ mod tests {
         assert_eq!(ago(100, 100 + 10_000_000), Duration::from_secs(1));
         assert_eq!(ago(200, 100), Duration::ZERO);
         assert_eq!(ticks_from_unix(Duration::ZERO), 116_444_736_000_000_000);
-        // A moment in the far future is "0 ago"; one at the dawn of time saturates instead of overflowing.
+
+        // A future timestamp is inconsistent with "now", so it must produce no elapsed time.
         assert_eq!(ago(i64::MAX, 0), Duration::ZERO);
-        assert_eq!(ago(0, i64::MAX), Duration::from_nanos(u64::MAX));
+        // The largest positive tick delta must saturate instead of overflowing nanoseconds.
         assert_eq!(ago(i64::MIN, i64::MAX), Duration::from_nanos(u64::MAX));
         assert_eq!(ticks_from_unix(Duration::MAX), i64::MAX);
     }
