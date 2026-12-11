@@ -25,9 +25,6 @@ pub const BAR_W: f32 = 52.0;
 /// Dock icon size and slot width in logical pixels.
 const ICON: f32 = 20.0;
 const SLOT: f32 = 34.0;
-const CLOCK_W: f32 = 170.0;
-/// How much wider the clock's pill grows while something plays.
-const MEDIA_W: f32 = 260.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab { Wallpapers, Themes, Settings }
@@ -875,14 +872,16 @@ impl Bar {
         let playing_now = self.media.lock().ok().and_then(|m| m.clone());
         if playing_now.is_some() { self.media_last = playing_now.clone(); }
         let grow = ui.ctx().animate_bool_with_time(egui::Id::unique("ronin-media-notch"), playing_now.is_some(), 0.28);
-        // The notch grows only as far as the room before the controls (as they were last frame),
-        // so the title never runs under the battery or the CPU figure.
-        let room = (2.0 * (self.ctrl_left - 10.0 - full.center().x) - CLOCK_W).clamp(0.0, MEDIA_W);
-        let media_w = if room < 90.0 { 0.0 } else { room };
+        // The notch grows into the room before the controls (as they were last frame), so the
+        // title never runs under the battery or the CPU figure. It stays centred when it fits;
+        // on a narrow screen it moves left (the dock gives way) and the clock drops the date,
+        // so the notch still shows on a laptop at 150 % scale.
+        let ronin_core::media::Notch { left, clock_w, media_w, compact } = ronin_core::media::place_notch(full.left(), full.right(), self.ctrl_left, grow);
         let grow = if media_w > 0.0 { grow } else { 0.0 };
-        let notch = Rect::from_center_size(full.center(), vec2(CLOCK_W + media_w * grow, BAR_HEIGHT));
+        let w = clock_w + media_w * grow;
+        let notch = Rect::from_min_size(pos2(left, full.top()), vec2(w, BAR_HEIGHT));
         if grow > 0.01 { ui.painter().rect_filled(notch.shrink2(vec2(4.0, 5.0)), 13.0, c(t.surface).gamma_multiply(0.95 * grow)); }
-        let clock = Rect::from_min_size(notch.min, vec2(CLOCK_W, BAR_HEIGHT));
+        let clock = Rect::from_min_size(notch.min, vec2(clock_w, BAR_HEIGHT));
         if grow > 0.01 {
             if let Some(m) = self.media_last.clone() { self.notch_media(ui, Rect::from_min_max(pos2(clock.right(), notch.top()), notch.max), &m, grow); }
         }
@@ -895,11 +894,12 @@ impl Bar {
             if cr.hovered() { p.rect_filled(clock.shrink2(vec2(12.0, 6.0)), tk::RADIUS_CONTROL, c(t.surface)); }
             let time = p.layout_no_wrap(format!("{h:02}:{mi:02}"), FontId::proportional(14.0), fg);
             let date = p.layout_no_wrap(format!("{} {} {}", DAYS[wd as usize % 7], d, MONTHS[(mo as usize + 11) % 12]), FontId::proportional(12.0), muted);
-            let total = time.size().x + 12.0 + date.size().x;
+            let date = if compact { p.layout_no_wrap(String::new(), FontId::proportional(12.0), muted) } else { date };
+            let total = if compact { time.size().x } else { time.size().x + 12.0 + date.size().x };
             let x0 = clock.center().x - total / 2.0;
             let (tw, th, dh) = (time.size().x, time.size().y, date.size().y);
             p.galley(pos2(x0, clock.center().y - th / 2.0), time, fg);
-            p.circle_filled(pos2(x0 + tw + 6.0, clock.center().y), 1.6, accent);
+            if !compact { p.circle_filled(pos2(x0 + tw + 6.0, clock.center().y), 1.6, accent); }
             p.galley(pos2(x0 + tw + 12.0, clock.center().y - dh / 2.0 + 0.5), date, muted);
         }
         if cr.clicked() { self.toggle_popup(Popup::Calendar, self.along(clock)); }
@@ -1130,7 +1130,7 @@ impl Bar {
         // on a bus whenever it is longer than the board, playing or paused.
         let board = Rect::from_min_max(pos2(art_r.right() + 8.0, cy - 10.0), pos2(eq_x - 12.0, cy + 10.0));
         let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}  ·  {}", m.title, m.artist) };
-        let scrolling = led_board(&p, board, &label, time, c(theme::mix(t.bg, [0, 0, 0], 0.55)), c(t.accent), grow);
+        let scrolling = board.width() >= 40.0 && led_board(&p, board, &label, time, c(theme::mix(t.bg, [0, 0, 0], 0.55)), c(t.accent), grow);
         let tip = format!("{}\n{}{}", m.title, if m.artist.is_empty() { String::new() } else { format!("{}\n", m.artist) }, m.app);
         let r = r.on_hover_text(tip);
         if r.clicked() { self.toggle_popup(Popup::Media, self.along(rect)); }
