@@ -71,15 +71,20 @@ pub fn is_newer(current: &str, latest: Version) -> bool {
 }
 
 /// The SHA-256 from a release's `.sha256` file (`<64 hex digits>  <file name>`), lowercase.
-/// The file name, when present, must be the program's.
+/// The file name, when present, must be the program's. Extra fields are rejected.
 pub fn parse_sha256(text: &str, file: &str) -> Option<String> {
     let mut parts = text.split_whitespace();
     let hash = parts.next()?.to_ascii_lowercase();
     if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) { return None }
-    match parts.next() {
-        Some(n) if n.trim_start_matches('*') != file => None,
-        _ => Some(hash),
+
+    if let Some(name) = parts.next() {
+        if name.strip_prefix('*').unwrap_or(name) != file { return None }
     }
+    // A checksum sidecar is one record, not a stream of records. Reject trailing tokens
+    // rather than silently accepting a malformed or concatenated checksum file.
+    if parts.next().is_some() { return None }
+
+    Some(hash)
 }
 
 #[cfg(test)]
@@ -128,7 +133,10 @@ mod tests {
         let h = "AB".repeat(32);
         assert_eq!(parse_sha256(&format!("{h}  Ronin-Bar-0.5.0.exe"), "Ronin-Bar-0.5.0.exe"), Some("ab".repeat(32)));
         assert_eq!(parse_sha256(&h, "x.exe"), Some("ab".repeat(32)));
+        assert_eq!(parse_sha256(&format!("{h} *Ronin-Bar-0.5.0.exe"), "Ronin-Bar-0.5.0.exe"), Some("ab".repeat(32)));
         assert_eq!(parse_sha256(&format!("{h}  other.exe"), "Ronin-Bar-0.5.0.exe"), None);
+        assert_eq!(parse_sha256(&format!("{h}  Ronin-Bar-0.5.0.exe unexpected"), "Ronin-Bar-0.5.0.exe"), None);
+        assert_eq!(parse_sha256(&format!("{h}  Ronin-Bar-0.5.0.exe\n{h}  Ronin-Bar-0.5.0.exe"), "Ronin-Bar-0.5.0.exe"), None);
         assert_eq!(parse_sha256("abc  Ronin-Bar-0.5.0.exe", "Ronin-Bar-0.5.0.exe"), None);
         assert_eq!(parse_sha256(&"zz".repeat(32), "x"), None);
     }
