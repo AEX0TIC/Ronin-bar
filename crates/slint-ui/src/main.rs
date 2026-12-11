@@ -59,8 +59,29 @@ mod app {
         hwnd: Option<windows::Win32::Foundation::HWND>,
     }
 
+    /// DirectX 12 through wgpu, on the power-saving graphics card; with `--gl` (or if DirectX 12
+    /// cannot be set up here) femtovg on OpenGL instead.
+    fn choose_renderer(gl: bool) -> Result<(), slint::PlatformError> {
+        use slint::wgpu_30::{wgpu, WGPUConfiguration, WGPUSettings};
+        let opengl = || slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into()).require_opengl().select();
+        if gl { return opengl() }
+        let mut dx12 = WGPUSettings::default();
+        dx12.backends = wgpu::Backends::DX12;
+        dx12.power_preference = wgpu::PowerPreference::LowPower;
+        let picked = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg-wgpu".into())
+            .require_wgpu_30(WGPUConfiguration::Automatic(dx12)).select();
+        picked.or_else(|_| opengl())
+    }
+
+    /// Starts this preview again with OpenGL (DirectX 12 was chosen but could not draw).
+    fn restart_with_gl() {
+        if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).arg("--gl").spawn(); }
+    }
+
     pub fn run() -> Result<(), slint::PlatformError> {
         sys::dpi_aware();
+        let gl = std::env::args().any(|a| a == "--gl");
+        choose_renderer(gl)?;
         if sys::find_window(EGUI_TITLE).is_some() {
             sys::tell("Ronin Bar · Slint preview", "Ronin Bar is running. Quit it first (Settings → Quit the bar), then start the preview again.");
             return Ok(());
@@ -74,7 +95,11 @@ mod app {
         let (stats, _cmds) = worker::start(dirty.clone());
         let (media, media_tx) = media::start(dirty.clone());
 
-        let bar = BarWindow::new()?;
+        let bar = match BarWindow::new() {
+            Ok(b) => b,
+            Err(_) if !gl => { restart_with_gl(); return Ok(()) }
+            Err(e) => return Err(e),
+        };
         paint(&bar.global::<Palette>(), theme);
         let (w, _, scale) = sys::primary_screen();
         bar.window().set_position(slint::PhysicalPosition::new(0, 0));
@@ -133,9 +158,11 @@ mod app {
             });
         }
 
-        bar.run()?;
+        let ran = bar.run();
         if let Some(hwnd) = state.borrow().hwnd { sys::appbar_remove(hwnd); }
-        Ok(())
+        // DirectX 12 never got the bar on screen: try once more with OpenGL.
+        if ran.is_err() && !gl && state.borrow().hwnd.is_none() { restart_with_gl(); return Ok(()) }
+        ran
     }
 
     /// The theme's colours into the Slint palette (each window has its own copy).

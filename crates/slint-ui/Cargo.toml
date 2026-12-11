@@ -17,7 +17,8 @@ ronin-core = { path = "../core" }
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }
+# Drawn by femtovg on wgpu (DirectX 12); femtovg on OpenGL stays in as the fallback.
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg-wgpu", "renderer-femtovg", "unstable-wgpu-30"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 winreg = "0.55"
 windows-collections = "0.3"

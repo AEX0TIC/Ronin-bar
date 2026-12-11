@@ -13,6 +13,12 @@ interface (planned for 2.0).
 - **`src/main.rs`**: feeds the interface live readings and carries out its clicks. The Windows side
   is the same code the egui bar uses (`crates/app/src`), shared file for file.
 
+## How it draws
+
+DirectX 12 through wgpu (Slint's `femtovg-wgpu` renderer), on the power-saving graphics card, the
+same route as the egui bar. If DirectX 12 cannot start on a PC, the preview starts itself again with
+`--gl` and draws with OpenGL instead. To try OpenGL directly: `ronin-bar-slint --gl`.
+
 ## Try it (Windows)
 
 Quit Ronin Bar first (Settings → Quit the bar), then from the repository:
