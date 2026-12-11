@@ -88,14 +88,20 @@ component Notch inherits Rectangle {
     in property <string> media-text;
     in property <image> art;
     in property <bool> playing;
-    // How far the notch may grow before it would reach the controls.
-    in property <length> room;
+    // The room between the Ronin mark (plus one dock slot) and the controls. Same rules as
+    // ronin_core::media::place_notch in the main app.
+    in property <length> space;
     callback clock-clicked();
     callback media-clicked();
     callback media-middle-clicked();
 
-    property <length> clock-w: 170px;
-    property <length> media-w: root.has-media && root.room >= 90px ? min(260px, root.room) : 0px;
+    property <bool> tight: root.space < 320px;
+    property <length> media-room: max(0px, min(260px, root.space - (root.tight ? 72px : 170px)));
+    property <length> media-w: root.has-media && root.media-room >= 56px ? root.media-room : 0px;
+    // On a tight bar the clock drops its date while the notch is open.
+    property <bool> compact: root.tight && root.media-w > 0;
+    property <length> clock-w: root.compact ? 72px : 170px;
+    animate clock-w { duration: Motion.grow; easing: ease-out; }
 
     width: clock-w + media-w;
     animate width { duration: Motion.grow; easing: ease-out; }
@@ -120,8 +126,8 @@ component Notch inherits Rectangle {
             alignment: center;
             spacing: 6px;
             Text { text: root.time; font-size: 14px; color: Palette.fg; vertical-alignment: center; }
-            Text { text: "·"; font-size: 14px; color: Palette.accent; vertical-alignment: center; }
-            Text { text: root.date; font-size: 12px; color: Palette.muted; vertical-alignment: center; }
+            if !root.compact: Text { text: "·"; font-size: 14px; color: Palette.accent; vertical-alignment: center; }
+            if !root.compact: Text { text: root.date; font-size: 12px; color: Palette.muted; vertical-alignment: center; }
         }
     }
 
@@ -210,7 +216,8 @@ export component BarWindow inherits Window {
     }
 
     notch := Notch {
-        x: (root.width - self.width) / 2;
+        // Centred when it fits; otherwise moved left, never into the controls.
+        x: root.has-media ? max(110px, min((root.width - self.width) / 2, controls.x - 10px - self.width)) : (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         time: root.time;
         date: root.date;
@@ -218,7 +225,7 @@ export component BarWindow inherits Window {
         media-text: root.media-text;
         art: root.art;
         playing: root.playing;
-        room: 2 * (controls.x - 10px - root.width / 2) - 170px;
+        space: controls.x - 10px - 110px;
         media-clicked => { root.toggle-player(); }
         media-middle-clicked => { root.media-toggle(); }
     }
