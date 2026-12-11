@@ -17,6 +17,7 @@
 #[cfg(windows)] mod sys;
 #[cfg(windows)] mod ui;
 #[cfg(windows)] mod update;
+#[cfg(windows)] mod wake;
 #[cfg(windows)] mod winrt;
 #[cfg(windows)] mod worker;
 
@@ -164,6 +165,12 @@ fn watch(store: &store::Store) {
         let pause = Duration::from_secs(1u64 << (failures.len() - 1).min(4)).min(Duration::from_secs(15));
         std::thread::sleep(pause);
     }
+}
+
+/// The egui bar repaints when a background thread has news.
+#[cfg(windows)]
+impl wake::Wake for eframe::egui::Context {
+    fn wake(&self) { self.request_repaint(); }
 }
 
 /// The Ronin logo for the window (the .exe itself gets it from build.rs).

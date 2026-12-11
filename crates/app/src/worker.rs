@@ -1,5 +1,6 @@
 //! A background thread that reads CPU, memory, battery, network and volume once a second and
 //! carries out the bar's actions, so the bar itself never waits on Windows.
+use crate::wake::Wake;
 use crate::sys;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -27,7 +28,7 @@ pub struct Stats {
 pub enum Cmd { Volume(f32), Mute(bool), Brightness(u8), Night(u8), Lock, Sleep, SignOut, Restart, ShutDown }
 
 /// Starts the thread. `wake` repaints the bar whenever a reading changes, so it never shows stale values.
-pub fn start(wake: eframe::egui::Context) -> (Arc<Mutex<Stats>>, Sender<Cmd>) {
+pub fn start(wake: impl Wake) -> (Arc<Mutex<Stats>>, Sender<Cmd>) {
     let stats = Arc::new(Mutex::new(Stats::default()));
     let (tx, rx) = channel();
     let s = stats.clone();
@@ -35,7 +36,7 @@ pub fn start(wake: eframe::egui::Context) -> (Arc<Mutex<Stats>>, Sender<Cmd>) {
     (stats, tx)
 }
 
-fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: eframe::egui::Context) {
+fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: impl Wake) {
     sys::com_init();
     let net = sys::network_manager();
     let mut vol = sys::volume_endpoint();
@@ -65,7 +66,7 @@ fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: eframe::egui::Context)
                 other => act(other, &vol),
             }
             if let (Some(e), Ok(mut s)) = (&vol, stats.lock()) { s.volume = sys::volume_get(e); }
-            wake.request_repaint();
+            wake.wake();
             continue;
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -75,12 +76,12 @@ fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: eframe::egui::Context)
         // Read ten times a second (cheap), so a hidden bar reacts to the screen's edge at once.
         let edge = sys::cursor_at_edge();
         if let Ok(mut s) = stats.lock() {
-            if s.cursor_edge != edge { s.cursor_edge = edge; wake.request_repaint(); }
+            if s.cursor_edge != edge { s.cursor_edge = edge; wake.wake(); }
         }
         // Volume is cheap to read: often, so volume keys and other apps show up at once.
         if tick.is_multiple_of(2) {
             let v = vol.as_ref().and_then(sys::volume_get);
-            if let Ok(mut s) = stats.lock() { if s.volume != v { s.volume = v; wake.request_repaint(); } }
+            if let Ok(mut s) = stats.lock() { if s.volume != v { s.volume = v; wake.wake(); } }
         }
         if !tick.is_multiple_of(10) { continue }
         if tick.is_multiple_of(100) || vol.is_none() { vol = sys::volume_endpoint(); }   // headphones plugged in or out
@@ -98,7 +99,7 @@ fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: eframe::egui::Context)
             battery_left: sys::battery_detail().0, saver: sys::battery_detail().1, brightness,
         };
         if let Ok(mut s) = stats.lock() {
-            if *s != fresh { *s = fresh; wake.request_repaint(); }
+            if *s != fresh { *s = fresh; wake.wake(); }
         }
     }
 }

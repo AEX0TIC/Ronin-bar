@@ -3,6 +3,7 @@
 //! press a volume key. Windows reports every change (another song, play / pause, a jump in the
 //! track) as it happens; between reports the position is worked out from the moment the app last
 //! gave it, so the progress bar glides and stays in step with the player.
+use crate::wake::Wake;
 use crate::winrt::wait;
 use ronin_core::media as m;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -50,7 +51,7 @@ pub enum MediaCmd { Refresh, Details, Toggle, Next, Prev, Seek(Duration) }
 
 pub type Shared = Arc<Mutex<Option<Media>>>;
 
-pub fn start(wake: eframe::egui::Context) -> (Shared, Sender<MediaCmd>) {
+pub fn start(wake: impl Wake) -> (Shared, Sender<MediaCmd>) {
     let state: Shared = Arc::new(Mutex::new(None));
     let (tx, rx) = channel();
     let (s, again) = (state.clone(), tx.clone());
@@ -100,12 +101,12 @@ fn watch(session: Session, tx: &Sender<MediaCmd>) -> Watched {
     Watched { session, tokens: (t0, t1, t2) }
 }
 
-fn run(state: Shared, rx: Receiver<MediaCmd>, tx: Sender<MediaCmd>, wake: eframe::egui::Context) {
+fn run(state: Shared, rx: Receiver<MediaCmd>, tx: Sender<MediaCmd>, wake: impl Wake) {
     crate::sys::com_init_mta();
     let Ok(manager) = wait(Manager::RequestAsync(), Duration::from_secs(8)) else { return };
     let t = tx.clone();
     let _ = manager.CurrentSessionChanged(&TypedEventHandler::<Manager, CurrentSessionChangedEventArgs>::new(move |_, _| { let _ = t.send(MediaCmd::Details); Ok(()) }));
-    let set = |f: &dyn Fn(&mut Option<Media>)| { if let Ok(mut s) = state.lock() { f(&mut s); } wake.request_repaint(); };
+    let set = |f: &dyn Fn(&mut Option<Media>)| { if let Ok(mut s) = state.lock() { f(&mut s); } wake.wake(); };
     let mut watched: Option<Watched> = None;
     let mut art_id = 0u64;
     let mut first = true;
