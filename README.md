@@ -278,6 +278,7 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 | Version | What changed |
 |---|---|
+| **1.0.0** | Notification centre with a bell on the bar; a calmer look with rounded, fading popups, sliding switches and steady readings; optional frosted glass on Windows 11; a sharper icon at small sizes |
 | **0.12.4** | Wi-Fi switching fixed after Wi-Fi was turned off; the switch always shows the adapter's real state |
 | **0.12.5** | Updates download right away with real progress, retry on a weak connection, and offer Try again or Download from GitHub |
 | **0.12.3** | The bar never comes down over a maximised window; resting at the edge to bring it back is now an option in Settings |
