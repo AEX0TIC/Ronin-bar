@@ -62,7 +62,7 @@ fn now_ticks() -> i64 {
     m::ticks_from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default())
 }
 
-fn span(t: windows::Foundation::TimeSpan) -> Duration { Duration::from_nanos(t.Duration.max(0) as u64 * 100) }
+fn span(t: windows::Foundation::TimeSpan) -> Duration { m::duration_from_ticks(t.Duration) }
 
 /// The picture of what is playing, made small (it is shown at most a few dozen points wide).
 fn read_art(props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> Option<Art> {
@@ -145,7 +145,7 @@ fn run(state: Shared, rx: Receiver<MediaCmd>, tx: Sender<MediaCmd>, wake: eframe
                 MediaCmd::Toggle => session.TryTogglePlayPauseAsync(),
                 MediaCmd::Next => session.TrySkipNextAsync(),
                 MediaCmd::Prev => session.TrySkipPreviousAsync(),
-                MediaCmd::Seek(d) => session.TryChangePlaybackPositionAsync((d.as_nanos() / 100) as i64),
+                MediaCmd::Seek(d) => session.TryChangePlaybackPositionAsync(m::ticks_from_duration(d)),
                 _ => unreachable!(),
             };
             let _ = wait(r, Duration::from_secs(3));
