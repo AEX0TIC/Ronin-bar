@@ -7,7 +7,7 @@ use std::time::Duration;
 /// While playing, the position moves on with the clock (so the bar glides instead of jumping
 /// between the app's reports); it never goes past the end.
 pub fn position_now(reported: Duration, since_report: Duration, playing: bool, end: Duration) -> Duration {
-    let p = if playing { reported + since_report } else { reported };
+    let p = if playing { reported.saturating_add(since_report) } else { reported };
     if end.is_zero() { p } else { p.min(end) }
 }
 
@@ -15,13 +15,15 @@ pub fn position_now(reported: Duration, since_report: Duration, playing: bool, e
 /// moment was, given now in the same steps (0 if the clocks disagree).
 pub fn ago(then_ticks: i64, now_ticks: i64) -> Duration {
     let d = now_ticks.saturating_sub(then_ticks);
-    if d <= 0 { Duration::ZERO } else { Duration::from_nanos(d as u64 * 100) }
+    if d <= 0 { Duration::ZERO } else { Duration::from_nanos((d as u64).saturating_mul(100)) }
 }
 
 /// Now, in Windows' 100-nanosecond steps since 1601, from seconds since 1970.
 pub fn ticks_from_unix(since_1970: Duration) -> i64 {
     const EPOCH_DIFF: i64 = 116_444_736_000_000_000; // 1601 → 1970
-    EPOCH_DIFF + (since_1970.as_nanos() / 100) as i64
+    let elapsed = since_1970.as_nanos() / 100;
+    let max_elapsed = (i64::MAX - EPOCH_DIFF) as u128;
+    EPOCH_DIFF + elapsed.min(max_elapsed) as i64
 }
 
 /// "3:07", or "1:02:09" for an hour or more.
@@ -59,6 +61,7 @@ mod tests {
         assert_eq!(position_now(s(30), s(2), false, s(200)), s(30));
         assert_eq!(position_now(s(199), s(5), true, s(200)), s(200));   // never past the end
         assert_eq!(position_now(s(10), s(5), true, Duration::ZERO), s(15)); // live stream: no end known
+        assert_eq!(position_now(Duration::MAX, Duration::MAX, true, Duration::ZERO), Duration::MAX);
     }
 
     #[test]
@@ -66,6 +69,8 @@ mod tests {
         assert_eq!(ago(100, 100 + 10_000_000), Duration::from_secs(1));
         assert_eq!(ago(200, 100), Duration::ZERO);
         assert_eq!(ticks_from_unix(Duration::ZERO), 116_444_736_000_000_000);
+        assert_eq!(ago(i64::MAX, 0), Duration::from_nanos(u64::MAX));
+        assert_eq!(ticks_from_unix(Duration::MAX), i64::MAX);
     }
 
     #[test]
