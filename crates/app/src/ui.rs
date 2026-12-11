@@ -3,7 +3,7 @@ use crate::glyph::{self, Glyph};
 use crate::{bt, dock, download, install, media, net, notify, store::Store, sys, update, worker};
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2};
 use ronin_core::settings::{Settings, AUTO_CHANGE_CHOICES};
-use ronin_core::theme::{self, Theme, THEMES};
+use ronin_core::theme::{self, tokens as tk, Theme, THEMES};
 use ronin_core::wallhaven::{self, Wallpaper, COLLECTIONS, PER_COLLECTION};
 use ronin_core::{art, dock as pins, github};
 use ronin_core::pomodoro::{Mode, Phase, Pomodoro, PRESETS};
@@ -148,6 +148,10 @@ pub struct Bar {
     notes_tx: Sender<notify::NoteCmd>,
     notes_seen: HashSet<u32>,
     note_tex: HashMap<String, (usize, egui::TextureHandle)>,
+    /// The popup and panel windows styled for Windows 11 (by title), and whether Windows draws
+    /// frosted glass behind each; when the panel last opened (for its entrance).
+    win_styled: HashMap<&'static str, bool>,
+    panel_at: Option<Instant>,
     focus_draft: String,
     tab: Tab,
     confirm: Option<Confirm>,
@@ -205,19 +209,34 @@ fn visuals(t: &Theme) -> egui::Visuals {
     v.selection.bg_fill = c(t.accent).gamma_multiply(0.8);
     v.selection.stroke = Stroke::new(1.0, c(t.fg));
     v.hyperlink_color = c(t.accent);
-    v.window_stroke = Stroke::new(1.0, c(t.surface));
+    v.window_stroke = hairline(t);
     for w in [&mut v.widgets.inactive, &mut v.widgets.noninteractive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
-        w.corner_radius = 8.into();
+        w.corner_radius = (tk::RADIUS_CONTROL as u8).into();
         w.bg_stroke = Stroke::NONE;
+        w.expansion = 0.0;
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, c(t.surface));
+    v.widgets.noninteractive.bg_stroke = hairline(t);
     for w in [&mut v.widgets.inactive, &mut v.widgets.noninteractive] { w.bg_fill = c(t.surface); w.weak_bg_fill = c(t.surface); }
-    v.widgets.hovered.weak_bg_fill = c(t.accent).gamma_multiply(0.30);
-    v.widgets.hovered.bg_fill = c(t.accent).gamma_multiply(0.30);
-    v.widgets.active.weak_bg_fill = c(t.accent).gamma_multiply(0.55);
-    v.widgets.active.bg_fill = c(t.accent).gamma_multiply(0.55);
+    // Hover and press are quiet steps of the surface; the accent is kept for what is selected or on.
+    for w in [&mut v.widgets.hovered, &mut v.widgets.open] { w.bg_fill = c(t.raised()); w.weak_bg_fill = c(t.raised()); w.bg_stroke = hairline(t); }
+    v.widgets.active.bg_fill = c(t.sunken());
+    v.widgets.active.weak_bg_fill = c(t.sunken());
+    v.widgets.active.bg_stroke = hairline(t);
+    v.selection.stroke = Stroke::new(1.0, c(t.accent));
     v
 }
+
+/// A section label inside a popup: quiet, sentence case, sitting close to what it names.
+fn section(ui: &mut egui::Ui, t: &Theme, text: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(text).color(c(t.muted)).size(12.0));
+}
+
+/// A quiet 1 px line in the theme's text colour, for borders and separators.
+fn hairline(t: &Theme) -> Stroke { Stroke::new(1.0, c(t.fg).gamma_multiply(tk::HAIRLINE)) }
+
+/// How far a popup that opened `since` ago has appeared (0 → 1), eased.
+fn appear(since: Instant, secs: f32) -> f32 { theme::ease_out(since.elapsed().as_secs_f32() / secs) }
 
 impl Bar {
     pub fn new(cc: &eframe::CreationContext<'_>, store: Arc<Store>, settings: Settings) -> Bar {
@@ -241,7 +260,7 @@ impl Bar {
         let long_ago = sys::ago(Duration::from_secs(5));
         let pomodoro_init = focus_timer(&settings);
         Bar { store, settings, catalog, originals, packs, pack_states: Default::default(), progress, fetching: None, fetched: Arc::new(Mutex::new(None)), wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
-              popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
+              popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), win_styled: HashMap::new(), panel_at: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
               confirm: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
     }
@@ -591,26 +610,36 @@ impl Bar {
 
     // ───── the bar ─────
 
-    /// A clickable bar item: a glyph and optional text, with a soft pill on hover.
+    /// A clickable bar item: a glyph and optional text, with a soft pill that fades in on hover.
+    /// While its popup is open it sits one surface step up, with a faint accent edge.
     fn chip(&self, ui: &mut egui::Ui, text: Option<String>, lit: bool, draw: impl FnOnce(&egui::Painter, Rect)) -> egui::Response {
         let t = self.theme();
+        let paint_pill = |ui: &egui::Ui, pill: Rect, r: &egui::Response| {
+            let hover = ui.ctx().animate_bool_with_time(r.id.with("hover"), r.hovered() || lit, tk::QUICK);
+            if hover > 0.0 {
+                let fill = if lit { c(t.raised()) } else { c(t.surface) };
+                ui.painter().rect_filled(pill, tk::RADIUS_CONTROL, fill.gamma_multiply(hover));
+            }
+            if lit { ui.painter().rect_stroke(pill, tk::RADIUS_CONTROL, Stroke::new(1.0, c(t.accent).gamma_multiply(0.45)), egui::StrokeKind::Inside); }
+        };
         if self.vertical() {
             // Standing bar: just the icon; any text (a percentage, the timer) shows on hover.
-            let (rect, mut r) = ui.allocate_exact_size(vec2(BAR_W, 34.0), Sense::click());
-            let pill = rect.shrink2(vec2(6.0, 1.0));
-            if r.hovered() || lit { ui.painter().rect_filled(pill, 9.0, c(t.surface)); }
-            if lit { ui.painter().rect_stroke(pill, 9.0, Stroke::new(1.0, c(t.accent).gamma_multiply(0.7)), egui::StrokeKind::Inside); }
+            let (rect, mut r) = ui.allocate_exact_size(vec2(BAR_W, 36.0), Sense::click());
+            paint_pill(ui, rect.shrink2(vec2(6.0, 2.0)), &r);
             draw(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(16.0)));
             if let Some(s) = text { r = r.on_hover_text(s); }
             return r
         }
-        let galley = text.map(|s| ui.painter().layout_no_wrap(s, FontId::proportional(12.5), c(t.fg)));
-        let (pad, gw, gap) = (8.0, 16.0, 5.0);
-        let w = pad * 2.0 + gw + galley.as_ref().map(|g| gap + g.size().x).unwrap_or(0.0);
+        let font = FontId::proportional(12.5);
+        // Readings like "7%" and "100%" take the same room, so the bar never shuffles as they change.
+        let numeric = text.as_deref().is_some_and(|s| s.len() <= 4 && s.chars().all(|ch| ch.is_ascii_digit() || ch == '%'));
+        let min_text = if numeric { ui.painter().layout_no_wrap("100%".into(), font.clone(), c(t.fg)).size().x } else { 0.0 };
+        let galley = text.map(|s| ui.painter().layout_no_wrap(s, font, c(t.fg)));
+        let (pad, gw, gap) = (8.0, 16.0, 6.0);
+        let tw = galley.as_ref().map(|g| g.size().x.max(min_text));
+        let w = pad * 2.0 + gw + tw.map(|x| gap + x).unwrap_or(0.0);
         let (rect, r) = ui.allocate_exact_size(vec2(w, BAR_HEIGHT), Sense::click());
-        let pill = rect.shrink2(vec2(1.0, 6.0));
-        if r.hovered() || lit { ui.painter().rect_filled(pill, 9.0, c(t.surface)); }
-        if lit { ui.painter().rect_stroke(pill, 9.0, Stroke::new(1.0, c(t.accent).gamma_multiply(0.7)), egui::StrokeKind::Inside); }
+        paint_pill(ui, rect.shrink2(vec2(1.0, 6.0)), &r);
         let g = Rect::from_center_size(pos2(rect.left() + pad + gw / 2.0, rect.center().y), Vec2::splat(gw));
         draw(ui.painter(), g);
         if let Some(gal) = galley { ui.painter().galley(pos2(g.right() + gap, rect.center().y - gal.size().y / 2.0), gal, c(t.fg)); }
@@ -618,14 +647,14 @@ impl Bar {
     }
 
     fn divider(&self, ui: &mut egui::Ui) {
-        let st = Stroke::new(1.0, c(self.theme().muted).gamma_multiply(0.45));
+        let st = Stroke::new(1.0, c(self.theme().fg).gamma_multiply(0.14));
         if self.vertical() {
-            let (r, _) = ui.allocate_exact_size(vec2(BAR_W, 9.0), Sense::hover());
-            ui.painter().line_segment([pos2(r.left() + 14.0, r.center().y), pos2(r.right() - 14.0, r.center().y)], st);
+            let (r, _) = ui.allocate_exact_size(vec2(BAR_W, 12.0), Sense::hover());
+            ui.painter().line_segment([pos2(r.left() + 16.0, r.center().y), pos2(r.right() - 16.0, r.center().y)], st);
             return
         }
-        let (r, _) = ui.allocate_exact_size(vec2(9.0, BAR_HEIGHT), Sense::hover());
-        ui.painter().line_segment([pos2(r.center().x, r.top() + 11.0), pos2(r.center().x, r.bottom() - 11.0)], st);
+        let (r, _) = ui.allocate_exact_size(vec2(12.0, BAR_HEIGHT), Sense::hover());
+        ui.painter().line_segment([pos2(r.center().x, r.top() + 12.0), pos2(r.center().x, r.bottom() - 12.0)], st);
     }
 
     /// An open window's icon: its program's, else its installed app's (Store apps), else the icon
@@ -764,15 +793,15 @@ impl Bar {
             const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
             const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
             let p = ui.painter();
-            if cr.hovered() { p.rect_filled(clock.shrink2(vec2(10.0, 6.0)), 9.0, c(t.surface)); }
+            if cr.hovered() { p.rect_filled(clock.shrink2(vec2(12.0, 6.0)), tk::RADIUS_CONTROL, c(t.surface)); }
             let time = p.layout_no_wrap(format!("{h:02}:{mi:02}"), FontId::proportional(14.0), fg);
-            let date = p.layout_no_wrap(format!("{}  {} {}", DAYS[wd as usize % 7], d, MONTHS[(mo as usize + 11) % 12]).to_uppercase(), FontId::proportional(11.0), muted);
-            let total = time.size().x + 10.0 + date.size().x;
+            let date = p.layout_no_wrap(format!("{} {} {}", DAYS[wd as usize % 7], d, MONTHS[(mo as usize + 11) % 12]), FontId::proportional(12.0), muted);
+            let total = time.size().x + 12.0 + date.size().x;
             let x0 = clock.center().x - total / 2.0;
             let (tw, th, dh) = (time.size().x, time.size().y, date.size().y);
             p.galley(pos2(x0, clock.center().y - th / 2.0), time, fg);
-            p.circle_filled(pos2(x0 + tw + 5.0, clock.center().y), 1.6, accent);
-            p.galley(pos2(x0 + tw + 10.0, clock.center().y - dh / 2.0 + 0.5), date, muted);
+            p.circle_filled(pos2(x0 + tw + 6.0, clock.center().y), 1.6, accent);
+            p.galley(pos2(x0 + tw + 12.0, clock.center().y - dh / 2.0 + 0.5), date, muted);
         }
         if cr.clicked() { self.toggle_popup(Popup::Calendar, self.along(clock)); }
 
@@ -780,7 +809,7 @@ impl Bar {
             ui.add_space(6.0);
             // The Ronin mark is the Start button; right-click opens Ronin's own panel.
             let (mr, m) = ui.allocate_exact_size(vec2(40.0, BAR_HEIGHT), Sense::click());
-            if m.hovered() { ui.painter().rect_filled(mr.shrink2(vec2(2.0, 4.0)), 9.0, c(t.surface)); }
+            if m.hovered() { ui.painter().rect_filled(mr.shrink2(vec2(2.0, 4.0)), tk::RADIUS_CONTROL, c(t.surface)); }
             glyph::mark(ui.painter(), Rect::from_center_size(mr.center(), Vec2::splat(30.0)), accent, fg);
             if m.clicked() { self.toggle_popup(Popup::Launcher, self.along(mr)); }
             if m.secondary_clicked() { self.popup = None; self.panel = !self.panel; }
@@ -796,7 +825,7 @@ impl Bar {
             let x1 = ui.cursor().min.x;
             if x1 - x0 > 10.0 {
                 let r = Rect::from_min_max(pos2(x0, full.top() + 3.0), pos2(x1, full.bottom() - 3.0));
-                ui.painter().set(island, egui::Shape::rect_filled(r, 11.0, c(t.surface).gamma_multiply(0.55)));
+                ui.painter().set(island, egui::Shape::rect_filled(r, tk::RADIUS_CARD, c(t.surface).gamma_multiply(0.55)));
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -807,7 +836,7 @@ impl Bar {
 
         // A fine accent line along the side that faces the windows.
         let y = if self.edge() == Edge::Bottom { full.top() + 0.5 } else { full.bottom() - 0.5 };
-        ui.painter().line_segment([pos2(full.left(), y), pos2(full.right(), y)], Stroke::new(1.0, accent.gamma_multiply(0.45)));
+        ui.painter().line_segment([pos2(full.left(), y), pos2(full.right(), y)], Stroke::new(1.0, accent.gamma_multiply(0.38)));
     }
 
     /// The controls at the far end of the bar, from the power button inwards (right to left on a
@@ -919,14 +948,14 @@ impl Bar {
             ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
             // The Ronin mark is the Start button; right-click opens Ronin's own panel.
             let (mr, m) = ui.allocate_exact_size(vec2(BAR_W, 40.0), Sense::click());
-            if m.hovered() { ui.painter().rect_filled(mr.shrink2(vec2(5.0, 2.0)), 9.0, c(t.surface)); }
+            if m.hovered() { ui.painter().rect_filled(mr.shrink2(vec2(5.0, 2.0)), tk::RADIUS_CONTROL, c(t.surface)); }
             glyph::mark(ui.painter(), Rect::from_center_size(mr.center(), Vec2::splat(30.0)), accent, fg);
             if m.clicked() { self.toggle_popup(Popup::Launcher, self.along(mr)); }
             if m.secondary_clicked() { self.popup = None; self.panel = !self.panel; }
             // The clock, hours over minutes; click for the calendar.
             let (cr, cresp) = ui.allocate_exact_size(vec2(BAR_W, 42.0), Sense::click());
             let (_, d, mo, h, mi) = sys::local_time();
-            if cresp.hovered() { ui.painter().rect_filled(cr.shrink2(vec2(5.0, 1.0)), 9.0, c(t.surface)); }
+            if cresp.hovered() { ui.painter().rect_filled(cr.shrink2(vec2(5.0, 1.0)), tk::RADIUS_CONTROL, c(t.surface)); }
             ui.painter().text(cr.center() - vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, format!("{h:02}"), FontId::proportional(15.0), fg);
             ui.painter().text(cr.center() + vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, format!("{mi:02}"), FontId::proportional(15.0), accent);
             if cresp.on_hover_text(format!("{d}/{mo}")).clicked() { self.toggle_popup(Popup::Calendar, self.along(cr)); }
@@ -939,7 +968,7 @@ impl Bar {
             let y1 = ui.cursor().min.y;
             if y1 - y0 > 10.0 {
                 let r = Rect::from_min_max(pos2(full.left() + 4.0, y0 - 2.0), pos2(full.right() - 4.0, y1));
-                ui.painter().set(island, egui::Shape::rect_filled(r, 11.0, c(t.surface).gamma_multiply(0.55)));
+                ui.painter().set(island, egui::Shape::rect_filled(r, tk::RADIUS_CARD, c(t.surface).gamma_multiply(0.55)));
             }
         });
         // A fine accent line along the side that faces the windows.
@@ -1035,7 +1064,7 @@ impl Bar {
             let (art_r, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
             match self.art_tex(&ctx, &m) {
                 Some(tex) => { ui.painter().add(egui::Shape::Rect(egui::epaint::RectShape::filled(art_r, 10.0, Color32::WHITE).with_texture(tex.id(), cover_uv(tex.size())))); }
-                None => { ui.painter().rect_filled(art_r, 10.0, c(t.surface)); glyph::play(ui.painter(), art_r.shrink(20.0), glyph::Play::Note, c(t.accent)); }
+                None => { ui.painter().rect_filled(art_r, tk::RADIUS_CONTROL, c(t.surface)); glyph::play(ui.painter(), art_r.shrink(20.0), glyph::Play::Note, c(t.accent)); }
             }
             ui.add_space(4.0);
             ui.vertical(|ui| {
@@ -1297,7 +1326,7 @@ impl Bar {
         });
         ui.add_space(6.0);
         let before = self.search.clone();
-        let field = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search apps  ·  arrow keys to choose, Enter to open").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
+        let field = ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Search apps").desired_width(f32::INFINITY).margin(vec2(10.0, 8.0)));
         if self.popup_at.elapsed() < Duration::from_millis(300) { field.request_focus(); }
         if self.search != before { self.launcher_sel = 0; }
         let (up, down, enter) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::Enter)));
@@ -1310,7 +1339,7 @@ impl Bar {
         let searching = !self.search.trim().is_empty();
         if !searching {
             if !self.settings.pinned.is_empty() {
-                ui.label(RichText::new("PINNED").color(c(t.accent)).size(11.0));
+                section(ui, t, "Pinned");
                 let pinned: Vec<String> = self.settings.pinned.iter().take(12).cloned().collect();
                 let (l, u) = self.icon_row(ui, &pinned, true);
                 launch = launch.or(l); unpin = unpin.or(u);
@@ -1321,7 +1350,7 @@ impl Bar {
             let used: Vec<String> = launcher::most_used(&self.settings.launch_counts, 24).into_iter()
                 .filter(|a| !self.settings.pinned.contains(a) && installed.contains(a) && !self.settings.hidden_apps.contains(a)).take(6).collect();
             if !used.is_empty() {
-                ui.label(RichText::new("MOST USED").color(c(t.accent)).size(11.0));
+                section(ui, t, "Most used");
                 let (l, _) = self.icon_row(ui, &used, false);
                 launch = launch.or(l);
                 ui.add_space(4.0);
@@ -1329,7 +1358,7 @@ impl Bar {
         }
         let hidden_n = self.settings.hidden_apps.len();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if searching { "RESULTS" } else { "ALL APPS" }).color(c(t.accent)).size(11.0));
+            section(ui, t, if searching { "Results" } else { "All apps" });
             if hidden_n > 0 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if self.show_hidden { format!("hide {hidden_n} hidden") } else { format!("show {hidden_n} hidden") };
@@ -1409,12 +1438,18 @@ impl Bar {
     }
 
     /// An on/off switch.
+    /// An on/off switch whose knob slides and whose track fills with the accent.
     fn switch(&self, ui: &mut egui::Ui, on: bool) -> egui::Response {
         let t = self.theme();
-        let (r, resp) = ui.allocate_exact_size(vec2(38.0, 20.0), Sense::click());
-        ui.painter().rect_filled(r, 10.0, if on { c(t.accent) } else { c(t.surface) });
-        let x = if on { r.right() - 10.0 } else { r.left() + 10.0 };
-        ui.painter().circle_filled(egui::pos2(x, r.center().y), 7.0, if on { c(t.bg) } else { c(t.muted) });
+        let (r, resp) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+        let k = theme::ease_out(ui.ctx().animate_bool_with_time(resp.id.with("switch"), on, tk::QUICK));
+        let track = egui::Color32::from(egui::Rgba::from(c(t.surface)) * (1.0 - k) + egui::Rgba::from(c(t.accent)) * k);
+        ui.painter().rect_filled(r, 10.0, track);
+        if k < 0.5 { ui.painter().rect_stroke(r, 10.0, hairline(t), egui::StrokeKind::Inside); }
+        let x = r.left() + 10.0 + (r.width() - 20.0) * k;
+        let knob = egui::Color32::from(egui::Rgba::from(c(t.muted)) * (1.0 - k) + egui::Rgba::from(c(t.bg)) * k);
+        let press = if resp.is_pointer_button_down_on() { 0.85 } else { 1.0 };
+        ui.painter().circle_filled(egui::pos2(x, r.center().y), 7.0 * press, knob);
         resp
     }
 
@@ -1422,7 +1457,7 @@ impl Bar {
     fn back_button(&self, ui: &mut egui::Ui) -> bool {
         let t = self.theme();
         let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-        if resp.hovered() { ui.painter().rect_filled(r, 7.0, c(t.surface)); }
+        if resp.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
         glyph::quick(ui.painter(), r.shrink(5.0), glyph::Quick::Back, c(t.fg));
         resp.clicked()
     }
@@ -1443,10 +1478,11 @@ impl Bar {
         let arrow = split.then(|| ui.interact(Rect::from_min_max(pos2(cut, bx.top()), bx.max), id.with("more"), Sense::click()));
         let p = ui.painter();
         let base = if lit { c(t.accent) } else { c(t.surface) };
-        p.rect_filled(bx, 10.0, base);
-        let glow = Color32::from_white_alpha(if t.dark { 18 } else { 40 });
-        if main.hovered() { p.rect_filled(main_r, 10.0, glow); }
-        if let Some(a) = &arrow { if a.hovered() { p.rect_filled(Rect::from_min_max(pos2(cut, bx.top()), bx.max), 10.0, glow); } }
+        p.rect_filled(bx, tk::RADIUS_CARD, base);
+        if !lit { p.rect_stroke(bx, tk::RADIUS_CARD, hairline(t), egui::StrokeKind::Inside); }
+        let glow = Color32::from_white_alpha(if t.dark { 14 } else { 36 });
+        if main.hovered() { p.rect_filled(main_r, tk::RADIUS_CARD, glow); }
+        if let Some(a) = &arrow { if a.hovered() { p.rect_filled(Rect::from_min_max(pos2(cut, bx.top()), bx.max), tk::RADIUS_CARD, glow); } }
         let ink = if lit { c(t.bg) } else { c(t.fg) };
         if split {
             p.line_segment([pos2(cut, bx.top() + 9.0), pos2(cut, bx.bottom() - 9.0)], Stroke::new(1.0, if lit { c(t.bg).gamma_multiply(0.5) } else { c(t.bg) }));
@@ -1529,7 +1565,7 @@ impl Bar {
         if let Some((v, m)) = s.volume {
             ui.horizontal(|ui| {
                 let (r, mute) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-                if mute.hovered() { ui.painter().rect_filled(r, 7.0, c(t.surface)); }
+                if mute.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
                 glyph::volume(ui.painter(), r.shrink(3.0), v, m, c(if m { t.muted } else { t.fg }));
                 if mute.on_hover_text(if m { "Sound on" } else { "Mute" }).clicked() { self.set_mute(!m); }
                 self.volume_slider(ui, v);
@@ -1540,18 +1576,18 @@ impl Bar {
             ui.horizontal(|ui| {
                 if let Some((b, charging)) = s.battery {
                     let (r, resp) = ui.allocate_exact_size(vec2(80.0, 28.0), Sense::click());
-                    if resp.hovered() { ui.painter().rect_filled(r, 7.0, c(t.surface)); }
+                    if resp.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
                     glyph::battery(ui.painter(), Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), Vec2::splat(22.0)), b, charging, c(t.fg), c(t.accent));
                     ui.painter().text(pos2(r.left() + 32.0, r.center().y), egui::Align2::LEFT_CENTER, format!("{b}%"), FontId::proportional(13.0), c(t.fg));
                     if resp.clicked() { act = Some(QAct::Battery); }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (r, pw) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    if pw.hovered() { ui.painter().rect_filled(r, 7.0, c(t.surface)); }
+                    if pw.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
                     glyph::draw(ui.painter(), r.shrink(5.0), Glyph::Power, c(t.accent));
                     if pw.on_hover_text("Power").clicked() { self.confirm = None; self.go(Popup::Power); }
                     let (r, gear) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                    if gear.hovered() { ui.painter().rect_filled(r, 7.0, c(t.surface)); }
+                    if gear.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
                     glyph::draw(ui.painter(), r.shrink(5.0), Glyph::Gear, c(t.fg));
                     if gear.on_hover_text("Ronin settings").clicked() { self.open(Tab::Settings); }
                 });
@@ -1737,7 +1773,7 @@ impl Bar {
                     let mut go = false;
                     ui.horizontal(|ui| {
                         if let Some((_, pw)) = self.joining.as_mut() {
-                            let r = ui.add(egui::TextEdit::singleline(pw).password(true).hint_text("password").desired_width(200.0));
+                            let r = ui.add(egui::TextEdit::singleline(pw).password(true).hint_text("Password").desired_width(200.0));
                             r.request_focus();
                             go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                         }
@@ -1782,7 +1818,7 @@ impl Bar {
             Some(false) => { ui.label(RichText::new("Bluetooth is off.").color(c(t.muted))); }
             Some(true) => {
                 egui::ScrollArea::vertical().max_height(330.0).auto_shrink([false, true]).show(ui, |ui| {
-                    ui.label(RichText::new("YOUR DEVICES").color(c(t.accent)).size(11.0));
+                    section(ui, t, "Your devices");
                     match &st.paired {
                         None => { ui.label(RichText::new("Reading your devices…").color(c(t.muted))); }
                         Some(l) if l.is_empty() => { ui.label(RichText::new("No devices paired yet. Search below to add one.").color(c(t.muted))); }
@@ -1808,7 +1844,7 @@ impl Bar {
                     }
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("NEW DEVICES").color(c(t.accent)).size(11.0));
+                        section(ui, t, "New devices");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.add_enabled(!st.scanning, egui::Button::new(if st.nearby.is_some() { "search again" } else { "search" }).small()).clicked() { cmd = Some(bt::BtCmd::Scan); }
                         });
@@ -1973,7 +2009,7 @@ impl Bar {
                 });
                 for note in &list {
                     // One card: title and time on top, the message below.
-                    let card = egui::Frame::new().fill(c(t.surface)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    let card = egui::Frame::new().fill(c(t.surface)).stroke(hairline(t)).corner_radius(tk::RADIUS_CARD).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         // The time first (from the right, leaving room for ×), then the title in what is left.
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1988,7 +2024,7 @@ impl Bar {
                         }
                     }).response;
                     let r = ui.interact(card.rect, ui.scope_id().with(("note", note.id)), Sense::click());
-                    if r.hovered() { ui.painter().rect_stroke(card.rect, 10.0, Stroke::new(1.0, c(t.accent).gamma_multiply(0.6)), egui::StrokeKind::Inside); }
+                    if r.hovered() { ui.painter().rect_stroke(card.rect, tk::RADIUS_CARD, Stroke::new(1.0, c(t.fg).gamma_multiply(0.2)), egui::StrokeKind::Inside); }
                     if r.clicked() && !note.app_id.is_empty() { open = Some((note.app_id.clone(), note.id)); }
                     // × in the card's corner, above the click area.
                     let x = Rect::from_min_size(pos2(card.rect.right() - 24.0, card.rect.top() + 4.0), Vec2::splat(20.0));
@@ -2034,7 +2070,7 @@ impl Bar {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Drawn, not a font character, so it shows on every PC.
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-                if resp.hovered() { ui.painter().rect_filled(r, 7.0, c(t.accent).gamma_multiply(0.35)); }
+                if resp.hovered() { ui.painter().rect_filled(r, tk::RADIUS_CONTROL, c(t.surface)); }
                 let k = r.shrink(8.0);
                 let st = Stroke::new(1.6, c(t.fg));
                 ui.painter().line_segment([k.left_top(), k.right_bottom()], st);
@@ -2059,7 +2095,14 @@ impl Bar {
                     if on { self.hide_taskbar(); } else { self.show_taskbar(); }
                 }
                 ui.label(RichText::new("Hides the Windows taskbar while Ronin Bar runs; it comes back when you quit or uninstall. The Ronin mark opens your apps, the clock the calendar, and the icons on the right Wi-Fi, Bluetooth, quick settings, battery and sound.").color(c(t.muted)).size(12.0));
-                ui.add_space(6.0);
+                ui.add_space(8.0);
+                let mut glass = self.settings.glass;
+                if ui.checkbox(&mut glass, "Frosted glass behind popups and this panel").changed() {
+                    self.settings.glass = glass;
+                    self.save();
+                }
+                ui.label(RichText::new("Windows 11 (22H2 or newer) blurs your wallpaper behind them. Takes effect the next time Ronin Bar starts; on Windows 10 they stay solid").color(c(t.muted)).size(12.0));
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.label("Bar position");
                     for e in EDGES {
@@ -2085,7 +2128,7 @@ impl Bar {
                     self.save();
                 }
                 ui.add_space(12.0);
-                ui.label(RichText::new("UPDATES").color(c(t.accent)).size(11.0));
+                section(ui, t, "Updates");
                 ui.horizontal(|ui| {
                     ui.label(format!("Ronin Bar {}", env!("CARGO_PKG_VERSION")));
                     if ui.button("Check for updates").clicked() { self.upd_at = Instant::now(); update::check(self.upd.clone(), self.ctx.clone()); }
@@ -2207,7 +2250,7 @@ impl Bar {
                 let pack = github::packs().iter().find(|p| p.name == name);
                 if pack.is_some() && name == github::packs()[0].name {
                     ui.add_space(4.0);
-                    ui.label(RichText::new("FROM GITHUB").color(c(t.accent)).size(11.0));
+                    section(ui, t, "From GitHub");
                 }
                 let items: Vec<&Wallpaper> = list.iter().filter(|w| w.collection == name).collect();
                 let title = match pack {
@@ -2244,6 +2287,35 @@ impl Bar {
         });
     }
 
+    /// The background of a popup or panel window: see-through frosted glass where Windows 11
+    /// draws it (Settings → Frosted glass), else the theme's solid background. The window is
+    /// styled (rounded corners, and the glass) the first time it is found.
+    fn window_fill(&mut self, title: &'static str) -> Color32 {
+        let t = self.theme();
+        if !self.win_styled.contains_key(title) {
+            if let Some(h) = sys::find_window(title) {
+                let glass = sys::style_window(h, self.settings.glass, t.dark);
+                self.win_styled.insert(title, glass);
+            }
+        }
+        let glass = self.win_styled.get(title).copied().unwrap_or(false);
+        if glass { c(t.bg).gamma_multiply(0.72) } else { c(t.bg) }
+    }
+
+    /// A popup or panel window's frame: its fill, a hairline edge, and its contents fading in
+    /// and rising a few points as it opens.
+    fn window_frame(&mut self, ui: &mut egui::Ui, fill: Color32, opened: Instant, add: impl FnOnce(&mut Bar, &mut egui::Ui)) {
+        let t = self.theme();
+        let k = appear(opened, tk::ENTER);
+        if k < 1.0 { ui.ctx().request_repaint(); }
+        egui::Frame::new().fill(fill).stroke(hairline(t)).corner_radius(tk::RADIUS_WINDOW).inner_margin(tk::POPUP_PADDING).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.multiply_opacity(0.25 + 0.75 * k);
+            ui.add_space(tk::RISE * (1.0 - k));
+            add(self, ui);
+        });
+    }
+
     /// The popup window. It is made once (hidden until needed) and reused by every popup, so a
     /// click on the bar shows it at once instead of building a new window each time.
     fn popup_window(&mut self, ctx: &egui::Context) {
@@ -2254,19 +2326,20 @@ impl Bar {
             .with_title(POPUP_TITLE)
             .with_decorations(false).with_taskbar(false).with_always_on_top().with_resizable(false)
             .with_visible(self.popup.is_some())
+            .with_transparent(self.settings.glass)
             .with_inner_size([w, h]).with_position(pos);
         let id = egui::ViewportId::from_hash_of("ronin-popup");
         self.popup_live = true;
         let fresh = self.popup.is_some() && self.popup_at.elapsed() < Duration::from_millis(120);
         let close = ctx.show_viewport_immediate(id, builder, |ui, _class| {
-            let t = self.theme();
+            let fill = self.window_fill(POPUP_TITLE);
             let Some(p) = self.popup else {
-                ui.painter().rect_filled(ui.max_rect(), 0.0, c(t.bg));
+                ui.painter().rect_filled(ui.max_rect(), tk::RADIUS_WINDOW, fill);
                 return false
             };
-            egui::Frame::new().fill(c(t.bg)).stroke(Stroke::new(1.0, c(t.accent).gamma_multiply(0.5))).inner_margin(16.0).show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                match p { Popup::Launcher => self.pop_launcher(ui), Popup::Calendar => self.pop_calendar(ui), Popup::Sound => self.pop_sound(ui), Popup::Power => self.pop_power(ui), Popup::Battery => self.pop_battery(ui), Popup::Network => self.pop_network(ui), Popup::Bluetooth => self.pop_bluetooth(ui), Popup::Quick => self.pop_quick(ui), Popup::Update => self.pop_update(ui), Popup::Focus => self.pop_focus(ui), Popup::Media => self.pop_media(ui), Popup::Notes => self.pop_notes(ui) }
+            let opened = self.popup_at;
+            self.window_frame(ui, fill, opened, |bar, ui| {
+                match p { Popup::Launcher => bar.pop_launcher(ui), Popup::Calendar => bar.pop_calendar(ui), Popup::Sound => bar.pop_sound(ui), Popup::Power => bar.pop_power(ui), Popup::Battery => bar.pop_battery(ui), Popup::Network => bar.pop_network(ui), Popup::Bluetooth => bar.pop_bluetooth(ui), Popup::Quick => bar.pop_quick(ui), Popup::Update => bar.pop_update(ui), Popup::Focus => bar.pop_focus(ui), Popup::Media => bar.pop_media(ui), Popup::Notes => bar.pop_notes(ui) }
             });
             // Closes on Escape, or when you click anywhere else, like a desktop panel's menus.
             ui.ctx().input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape)
@@ -2524,16 +2597,17 @@ impl eframe::App for Bar {
             let builder = egui::ViewportBuilder::default()
                 .with_title(PANEL_TITLE)
                 .with_decorations(false).with_taskbar(false).with_always_on_top().with_resizable(false)
+                .with_transparent(self.settings.glass)
                 .with_inner_size([w, h]).with_position(pos);
+            let opened = *self.panel_at.get_or_insert_with(Instant::now);
             let close = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("ronin-panel"), builder, |ui, _class| {
-                let t = self.theme();
-                egui::Frame::new().fill(c(t.bg)).stroke(Stroke::new(1.0, c(t.accent).gamma_multiply(0.5))).inner_margin(16.0).show(ui, |ui| {
-                    ui.set_min_size(ui.available_size());
-                    self.panel(ui);
-                });
+                let fill = self.window_fill(PANEL_TITLE);
+                self.window_frame(ui, fill, opened, |bar, ui| bar.panel(ui));
                 ui.ctx().input(|i| i.viewport().close_requested() || i.key_pressed(egui::Key::Escape))
             });
             if close { self.panel = false; }
+        } else {
+            self.panel_at = None;
         }
         if self.popup.is_some() || self.popup_live { self.popup_window(&ctx); }
     }

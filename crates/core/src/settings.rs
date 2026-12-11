@@ -50,13 +50,15 @@ pub struct Settings {
     /// Apps hidden from the launcher, and how often each app was opened from it.
     pub hidden_apps: Vec<String>,
     pub launch_counts: Vec<(String, u32)>,
+    /// Windows 11: frosted glass behind the popups and the panel (Windows draws the blur).
+    pub glass: bool,
     /// Filled once, the first time Ronin Bar changes anything.
     pub original: Option<Original>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "samurai".into(), wallpaper: String::new(), auto_change_minutes: 0, start_with_windows: true, pinned: Vec::new(), hide_taskbar: true, auto_hide: true, reveal_at_edge: false, bar_edge: "top".into(), focus_mode: "pomodoro".into(), focus_preset: 0, timer_minutes: 60, night_light: false, night_strength: crate::night::DEFAULT_STRENGTH, update_popup: true, auto_update: false, hidden_apps: Vec::new(), launch_counts: Vec::new(), original: None }
+        Settings { theme: "samurai".into(), wallpaper: String::new(), auto_change_minutes: 0, start_with_windows: true, pinned: Vec::new(), hide_taskbar: true, auto_hide: true, reveal_at_edge: false, bar_edge: "top".into(), focus_mode: "pomodoro".into(), focus_preset: 0, timer_minutes: 60, night_light: false, night_strength: crate::night::DEFAULT_STRENGTH, update_popup: true, auto_update: false, hidden_apps: Vec::new(), launch_counts: Vec::new(), glass: false, original: None }
     }
 }
 

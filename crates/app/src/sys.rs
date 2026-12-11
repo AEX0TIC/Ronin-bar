@@ -285,6 +285,22 @@ pub fn find_window(title: &str) -> Option<HWND> {
     unsafe { FindWindowW(PCWSTR::null(), &t).ok().filter(|h| !h.is_invalid()) }
 }
 
+/// Windows 11 styling for a popup or the panel: rounded corners, and with `glass` the frosted
+/// (acrylic) backdrop behind it, in the theme's light or dark mode. Returns whether the backdrop
+/// was accepted, so the caller only lets it show through when Windows really draws it. On
+/// Windows 10 both are quietly ignored and the window stays square and solid.
+pub fn style_window(hwnd: HWND, glass: bool, dark: bool) -> bool {
+    use windows::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    use windows::Win32::UI::Controls::MARGINS;
+    let set = |attr, v: i32| unsafe { DwmSetWindowAttribute(hwnd, attr, &v as *const i32 as *const c_void, 4).is_ok() };
+    set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
+    if !glass { return false }
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as i32);
+    let all = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    unsafe { let _ = DwmExtendFrameIntoClientArea(hwnd, &all); }
+    set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0)
+}
+
 /// The primary monitor's size in physical pixels, and its DPI scale.
 /// A moment `d` ago, or now if the clock does not go back that far (right after the PC starts or
 /// wakes up, "an hour ago" may be before the clock's beginning).
