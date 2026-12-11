@@ -1,36 +1,48 @@
-//! The anime wallpapers: eight collections of the most-favourited anime wallpapers on Wallhaven's
-//! public API (anime category, safe-for-work only). Previews are downloaded first; each full
-//! picture only when it is chosen. Everything stays on the user's PC for personal use; nothing is
-//! redistributed. Every URL and file is checked before it is used.
+//! Wallpapers from Wallhaven's public API: the most-favourited pictures for each of Ronin Bar's
+//! themes (safe-for-work only). Previews are downloaded first; each full picture when it is
+//! chosen, or a moment earlier when the pointer rests on it. Everything stays on the user's PC for
+//! personal use; nothing is redistributed. Every URL and file is checked before it is used.
 use serde::{Deserialize, Serialize};
 
-/// A style of wallpaper and the search that finds it.
+/// A theme of wallpaper and the search that finds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Collection {
     pub name: &'static str,
     pub query: &'static str,
 }
 
-pub const COLLECTIONS: [Collection; 8] = [
+pub const COLLECTIONS: [Collection; 17] = [
+    Collection { name: "Aesthetic", query: "vaporwave" },
+    Collection { name: "Lo-fi", query: "lofi" },
+    Collection { name: "Anime", query: "anime" },
+    Collection { name: "Soldiers", query: "soldier" },
+    Collection { name: "Boxing", query: "boxing" },
+    Collection { name: "UFC", query: "ufc" },
+    Collection { name: "Guns", query: "gun" },
+    Collection { name: "Philosophy", query: "philosophy" },
     Collection { name: "Samurai", query: "samurai" },
-    Collection { name: "Anime cars", query: "car" },
-    Collection { name: "Anime scenery", query: "landscape" },
-    Collection { name: "Cyberpunk city", query: "cyberpunk+city" },
-    Collection { name: "Night sky", query: "night+sky" },
-    Collection { name: "Cherry blossom", query: "cherry+blossom" },
-    Collection { name: "Rainy streets", query: "rain+street" },
-    Collection { name: "Sunset", query: "sunset" },
+    Collection { name: "Cyberpunk", query: "cyberpunk" },
+    Collection { name: "Neon", query: "neon" },
+    Collection { name: "Space", query: "space" },
+    Collection { name: "Cars", query: "car" },
+    Collection { name: "Mountains", query: "mountains" },
+    Collection { name: "Japan", query: "japan" },
+    Collection { name: "Dark", query: "dark" },
+    Collection { name: "Minimal", query: "minimalism" },
 ];
 
-/// Wallpapers per collection (8 × 10 = 80).
-pub const PER_COLLECTION: usize = 10;
+/// Wallpapers per collection (17 × 12 = 204).
+pub const PER_COLLECTION: usize = 12;
 /// Largest file accepted.
 pub const MAX_BYTES: usize = 25 * 1024 * 1024;
 
-/// Search for one collection: anime category only (`categories=010`), safe for work only
-/// (`purity=100`), the most-favourited of all time first, at least 1920×1080, landscape screens.
+/// The categories a picture may come from: general, anime and people (`categories=111`).
+const CATEGORIES: [&str; 3] = ["general", "anime", "people"];
+
+/// Search for one collection: safe for work only (`purity=100`), the most-favourited of all time
+/// first, at least 1920×1080, landscape screens.
 pub fn search_url(c: &Collection) -> String {
-    format!("https://wallhaven.cc/api/v1/search?q={}&categories=010&purity=100&sorting=favorites&order=desc&atleast=1920x1080&ratios=16x9,16x10", c.query)
+    format!("https://wallhaven.cc/api/v1/search?q={}&categories=111&purity=100&sorting=favorites&order=desc&atleast=1920x1080&ratios=16x9,16x10", c.query)
 }
 
 /// One wallpaper as kept in the catalogue.
@@ -83,12 +95,12 @@ fn ok_url(u: &str, host: &str, id: &str) -> bool {
         && u.bytes().all(|b| b.is_ascii_alphanumeric() || b"/:._-".contains(&b))
 }
 
-/// The safe-for-work anime wallpapers in one search response, at most `PER_COLLECTION`.
+/// The safe-for-work wallpapers in one search response, at most `PER_COLLECTION`.
 /// Anything with an unexpected id, host, file type, category or purity is skipped.
 pub fn parse_search(json: &str, collection: &str) -> Vec<Wallpaper> {
     let Ok(r) = serde_json::from_str::<SearchResponse>(json) else { return Vec::new() };
     r.data.into_iter().filter(|i| {
-        is_id(&i.id) && i.purity == "sfw" && i.category == "anime"
+        is_id(&i.id) && i.purity == "sfw" && CATEGORIES.contains(&i.category.as_str())
             && ok_url(&i.path, "w.wallhaven.cc", &i.id) && (i.path.ends_with(".jpg") || i.path.ends_with(".png"))
             && ok_url(&i.thumbs.small, "th.wallhaven.cc", &i.id)
             && i.url == format!("https://wallhaven.cc/w/{}", i.id)
@@ -102,6 +114,23 @@ pub fn parse_search(json: &str, collection: &str) -> Vec<Wallpaper> {
 pub fn is_image(bytes: &[u8]) -> bool {
     bytes.len() <= MAX_BYTES && (bytes.starts_with(&[0xFF, 0xD8, 0xFF]) || bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
 }
+
+/// The catalogue dealt out like cards: one of each collection in turn (in `COLLECTIONS` order,
+/// then any other collection), so one grid shows every theme mixed together.
+pub fn interleave(list: Vec<Wallpaper>) -> Vec<Wallpaper> {
+    let rank = |w: &Wallpaper| COLLECTIONS.iter().position(|c| c.name == w.collection).unwrap_or(COLLECTIONS.len());
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut keyed: Vec<(usize, usize, Wallpaper)> = list.into_iter().map(|w| {
+        let n = seen.entry(w.collection.clone()).or_insert(0);
+        *n += 1;
+        (*n, rank(&w), w)
+    }).collect();
+    keyed.sort_by_key(|(n, r, _)| (*n, *r));
+    keyed.into_iter().map(|(_, _, w)| w).collect()
+}
+
+/// True when `w` belongs to one of today's collections.
+pub fn is_current(w: &Wallpaper) -> bool { COLLECTIONS.iter().any(|c| c.name == w.collection) }
 
 /// The next wallpaper id after `current` (wrapping), or the first.
 pub fn next_id<'a>(list: &'a [Wallpaper], current: &str, step: isize) -> Option<&'a str> {
@@ -125,7 +154,7 @@ mod tests {
        "path":"https://evil.example/full/wallhaven-evil01.jpg","thumbs":{"small":"https://th.wallhaven.cc/small/ev/evil01.jpg"}},
       {"id":"gif001","url":"https://wallhaven.cc/w/gif001","purity":"sfw","category":"anime","resolution":"1920x1080",
        "path":"https://w.wallhaven.cc/full/gi/wallhaven-gif001.gif","thumbs":{"small":"https://th.wallhaven.cc/small/gi/gif001.jpg"}},
-      {"id":"pe0ple","url":"https://wallhaven.cc/w/pe0ple","purity":"sfw","category":"people","resolution":"1920x1080",
+      {"id":"pe0ple","url":"https://wallhaven.cc/w/pe0ple","purity":"sfw","category":"photos","resolution":"1920x1080",
        "path":"https://w.wallhaven.cc/full/pe/wallhaven-pe0ple.jpg","thumbs":{"small":"https://th.wallhaven.cc/small/pe/pe0ple.jpg"}},
       {"id":"../../x","url":"https://wallhaven.cc/w/x","purity":"sfw","category":"anime","resolution":"1x1",
        "path":"https://w.wallhaven.cc/full/../../x.jpg","thumbs":{"small":"https://th.wallhaven.cc/small/x.jpg"}},
@@ -134,7 +163,7 @@ mod tests {
     ],"meta":{"current_page":1}}"#;
 
     #[test]
-    fn keeps_only_safe_anime_images_from_wallhaven() {
+    fn keeps_only_safe_images_from_wallhaven() {
         let w = parse_search(SAMPLE, "Samurai");
         let ids: Vec<_> = w.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(ids, ["x8kq2e", "pngok1"]);
@@ -147,15 +176,15 @@ mod tests {
     }
 
     #[test]
-    fn searches_are_anime_sfw_only() {
-        assert_eq!(COLLECTIONS.len() * PER_COLLECTION, 80);
+    fn searches_are_sfw_only() {
+        assert_eq!(COLLECTIONS.len() * PER_COLLECTION, 204);
         for (i, c) in COLLECTIONS.iter().enumerate() {
             assert!(COLLECTIONS.iter().skip(i + 1).all(|o| o.name != c.name), "duplicate {}", c.name);
             assert!(!c.query.is_empty() && c.query.chars().all(|ch| ch.is_ascii_lowercase() || ch == '+'), "{} must be URL-safe", c.query);
             let u = search_url(c);
             assert!(u.contains("sorting=favorites"));
             assert!(u.starts_with("https://wallhaven.cc/api/v1/search?"));
-            assert!(u.contains("categories=010") && u.contains("purity=100"));
+            assert!(u.contains("categories=111") && u.contains("purity=100"));
         }
     }
 
@@ -178,5 +207,14 @@ mod tests {
         assert_eq!(next_id(&list, "x8kq2e", -1), Some("pngok1"));
         assert_eq!(next_id(&list, "none", 1), Some("x8kq2e"));
         assert_eq!(next_id(&[], "x", 1), None);
+    }
+
+    #[test]
+    fn interleave_deals_one_of_each() {
+        let w = |id: &str, col: &str| Wallpaper { id: id.into(), collection: col.into(), url: String::new(), thumb: String::new(), page: String::new(), resolution: String::new() };
+        let list = vec![w("a1", "Samurai"), w("a2", "Samurai"), w("b1", "Aesthetic"), w("c1", "Old"), w("b2", "Aesthetic")];
+        let ids: Vec<String> = interleave(list).into_iter().map(|w| w.id).collect();
+        assert_eq!(ids, ["b1", "a1", "c1", "b2", "a2"]);
+        assert!(is_current(&w("x", "Boxing")) && !is_current(&w("x", "Sunset")));
     }
 }

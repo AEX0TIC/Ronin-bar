@@ -60,13 +60,19 @@ pub struct Bar {
     settings: Settings,
     catalog: Arc<Mutex<Vec<Wallpaper>>>,
     originals: Arc<Mutex<Vec<Wallpaper>>>,
-    /// Downloaded pictures from the GitHub packs, and how each pack's download is going.
+    /// Downloaded pictures from GitHub, and how the "more wallpapers" download is going.
     packs: Arc<Mutex<Vec<Wallpaper>>>,
-    pack_states: download::PackStates,
+    more: download::MoreState,
     progress: Arc<Mutex<download::Progress>>,
-    /// The wallpaper whose full picture is downloading, and where the download reports back.
+    /// The wallpaper whose full picture is downloading to be set, where downloads report back,
+    /// and which pictures are on their way (chosen, or fetched early while the pointer rests on them).
     fetching: Option<String>,
     fetched: download::Fetched,
+    inflight: download::InFlight,
+    /// The wallpaper tile under the pointer, and since when.
+    hover_wall: Option<(String, Instant)>,
+    /// Where the controls at the end of the bar began last frame, so the notch never runs into them.
+    ctrl_left: f32,
     /// Sets the desktop wallpaper on a thread of its own.
     wall_tx: Sender<std::path::PathBuf>,
     fetch_error: Option<String>,
@@ -233,6 +239,54 @@ fn section(ui: &mut egui::Ui, t: &Theme, text: &str) {
 }
 
 /// A quiet 1 px line in the theme's text colour, for borders and separators.
+/// Draws `text` on a dark LED board in `rect`: lit in `led`, crossed by a fine dot grid, fading
+/// out at both ends, and running from right to left when it is longer than the board (like the
+/// sign on a bus). Returns whether it is running, so the caller keeps frames coming.
+fn led_board(p: &egui::Painter, rect: Rect, text: &str, time: f32, board: Color32, led: Color32, alpha: f32) -> bool {
+    if rect.width() < 24.0 { return false }
+    let fade = |col: Color32| col.gamma_multiply(alpha);
+    p.rect_filled(rect, 5.0, fade(board));
+    let inner = rect.shrink2(vec2(6.0, 0.0));
+    let tp = p.with_clip_rect(inner.intersect(p.clip_rect()));
+    let gal = tp.layout_no_wrap(text.to_string(), FontId::monospace(12.0), fade(led));
+    let y = rect.center().y - gal.size().y / 2.0;
+    let runs = gal.size().x > inner.width();
+    if runs {
+        // 34 px a second, with a gap of a few characters before the text comes round again.
+        let lap = gal.size().x + 56.0;
+        let off = (time * 34.0) % lap;
+        tp.galley(pos2(inner.left() - off, y), gal.clone(), fade(led));
+        tp.galley(pos2(inner.left() - off + lap, y), gal, fade(led));
+    } else {
+        tp.galley(pos2(inner.center().x - gal.size().x / 2.0, y), gal, fade(led));
+    }
+    // The dot grid: thin dark lines every 3 px each way turn the letters into lamps.
+    let grid = fade(board.gamma_multiply(0.55));
+    let mut x = inner.left() + 1.5;
+    while x < inner.right() { tp.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, grid)); x += 3.0; }
+    let mut yy = rect.top() + 1.5;
+    while yy < rect.bottom() { tp.line_segment([pos2(inner.left(), yy), pos2(inner.right(), yy)], Stroke::new(1.0, grid)); yy += 3.0; }
+    // Letters slide in and out of darkness at the two ends.
+    if runs {
+        let w = 14.0_f32.min(inner.width() / 4.0);
+        for (edge, dir) in [(inner.left(), 1.0_f32), (inner.right(), -1.0)] {
+            let mut mesh = egui::Mesh::default();
+            let (x0, x1) = (edge, edge + dir * w);
+            let solid = fade(board);
+            let clear = Color32::TRANSPARENT;
+            let i = mesh.vertices.len() as u32;
+            mesh.colored_vertex(pos2(x0, rect.top()), solid);
+            mesh.colored_vertex(pos2(x1, rect.top()), clear);
+            mesh.colored_vertex(pos2(x1, rect.bottom()), clear);
+            mesh.colored_vertex(pos2(x0, rect.bottom()), solid);
+            mesh.add_triangle(i, i + 1, i + 2);
+            mesh.add_triangle(i, i + 2, i + 3);
+            p.add(mesh);
+        }
+    }
+    runs
+}
+
 fn hairline(t: &Theme) -> Stroke { Stroke::new(1.0, c(t.fg).gamma_multiply(tk::HAIRLINE)) }
 
 /// How far a popup that opened `since` ago has appeared (0 → 1), eased.
@@ -259,7 +313,7 @@ impl Bar {
         }
         let long_ago = sys::ago(Duration::from_secs(5));
         let pomodoro_init = focus_timer(&settings);
-        Bar { store, settings, catalog, originals, packs, pack_states: Default::default(), progress, fetching: None, fetched: Arc::new(Mutex::new(None)), wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
+        Bar { store, settings, catalog, originals, packs, more: Default::default(), progress, fetching: None, fetched: Default::default(), inflight: Default::default(), hover_wall: None, ctrl_left: f32::INFINITY, wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
               popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), win_styled: HashMap::new(), panel_at: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
               confirm: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
@@ -308,10 +362,10 @@ impl Bar {
         let _ = self.bt_tx.send(bt::BtCmd::StopScan);
     }
 
-    /// Built-in wallpapers first, then wallhaven's, then the GitHub packs'.
+    /// Built-in wallpapers first, then the downloaded ones with every theme mixed, then GitHub's.
     fn walls(&self) -> Vec<Wallpaper> {
         let mut l = self.originals.lock().map(|l| l.clone()).unwrap_or_default();
-        l.extend(self.catalog.lock().map(|l| l.clone()).unwrap_or_default());
+        l.extend(wallhaven::interleave(self.catalog.lock().map(|l| l.clone()).unwrap_or_default()));
         l.extend(self.packs.lock().map(|l| l.clone()).unwrap_or_default());
         l
     }
@@ -324,14 +378,24 @@ impl Bar {
             // Shown as chosen at once; Windows applies it a moment later on its own thread.
             let _ = self.wall_tx.send(file);
             self.settings.wallpaper = w.id;
+            self.fetching = None;
             self.last_change = Instant::now();
             self.save();
+            // The next one is fetched now, so "next" and the timed change are instant too.
+            let list = self.walls();
+            if let Some(n) = wallhaven::next_id(&list, &self.settings.wallpaper, 1).and_then(|id| list.iter().find(|w| w.id == id)).cloned() { self.prefetch(n); }
         } else if !w.url.is_empty() && art::original_theme(&w.id).is_none() {
             self.last_change = Instant::now();
             self.fetch_error = None;
             self.fetching = Some(w.id.clone());
-            download::full(self.store.clone(), w, self.fetched.clone(), self.ctx.clone());
+            self.prefetch(w);
         }
+    }
+
+    /// Starts downloading a wallpaper's full picture if it is not here or on its way already.
+    fn prefetch(&self, w: Wallpaper) {
+        if w.url.is_empty() || art::original_theme(&w.id).is_some() || self.store.wallpaper_file(&w).is_file() { return }
+        download::full(self.store.clone(), w, self.fetched.clone(), self.inflight.clone(), self.ctx.clone());
     }
 
     fn step_wallpaper(&mut self, step: isize) {
@@ -366,26 +430,54 @@ impl Bar {
         tex
     }
 
-    /// One wallpaper in the panel. Its preview is only read from disk while it is on screen, so
-    /// categories with hundreds of pictures stay light.
-    fn tile(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, w: &Wallpaper) -> egui::Response {
+    /// One wallpaper in the grid, `width` wide at 16:9. Its preview is only read from disk while it
+    /// is on screen, so hundreds of pictures stay light. The one in use wears an accent ring and a
+    /// tick; one that is downloading to be set is dimmed under a spinner.
+    fn tile(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, w: &Wallpaper, width: f32) -> egui::Response {
         let t = self.theme();
-        let size = Vec2::new(122.0, 69.0);
-        let (rect, r) = ui.allocate_exact_size(size + vec2(10.0, 10.0), Sense::click());
+        let size = vec2(width, (width * 9.0 / 16.0).round());
+        let (rect, r) = ui.allocate_exact_size(size, Sense::click());
         if ui.is_rect_visible(rect) {
             let current = w.id == self.settings.wallpaper;
-            let frame = if current { c(t.accent).gamma_multiply(0.55) } else if r.hovered() { c(t.surface) } else { c(t.surface).gamma_multiply(0.6) };
-            ui.painter().rect_filled(rect.shrink(1.0), 10.0, frame);
-            let inner = Rect::from_center_size(rect.center(), size);
+            let pending = self.fetching.as_deref() == Some(w.id.as_str());
+            let lift = ctx.animate_bool_with_time(ui.scope_id().with(("ronin-tile", &w.id)), r.hovered(), tk::QUICK);
+            let img = rect.shrink(2.0 - 2.0 * lift);
+            let p = ui.painter();
             match self.thumb(ctx, w) {
-                Some(tex) => { egui::Image::new((tex.id(), size)).corner_radius(8.0).paint_at(ui, inner); }
-                None => { ui.painter().text(inner.center(), egui::Align2::CENTER_CENTER, "loading", FontId::proportional(11.0), c(t.muted)); }
+                Some(tex) => {
+                    let tint = Color32::WHITE.gamma_multiply(if pending { 0.55 } else { 0.86 + 0.14 * lift });
+                    p.add(egui::Shape::Rect(egui::epaint::RectShape::filled(img, tk::RADIUS_CONTROL, tint).with_texture(tex.id(), cover_uv(tex.size()))));
+                }
+                None => {
+                    p.rect_filled(img, tk::RADIUS_CONTROL, c(t.surface).gamma_multiply(0.7));
+                    p.text(img.center(), egui::Align2::CENTER_CENTER, "loading", FontId::proportional(11.0), c(t.muted));
+                }
+            }
+            let ring = if current || pending { Stroke::new(2.0, c(t.accent)) } else { Stroke::new(1.0, c(t.fg).gamma_multiply(tk::HAIRLINE + 0.25 * lift)) };
+            p.rect_stroke(img, tk::RADIUS_CONTROL, ring, egui::StrokeKind::Inside);
+            if current {
+                let ctr = pos2(img.right() - 13.0, img.bottom() - 13.0);
+                p.circle_filled(ctr, 8.0, c(t.accent));
+                p.line(vec![ctr + vec2(-3.5, 0.0), ctr + vec2(-1.0, 2.6), ctr + vec2(3.8, -2.6)], Stroke::new(1.6, c(t.bg)));
+            }
+            if pending {
+                let a = ctx.input(|i| i.time) as f32 * 5.0;
+                let ctr = img.center();
+                let pts: Vec<_> = (0..=20).map(|k| { let f = a + k as f32 / 20.0 * 4.2; ctr + 10.0 * vec2(f.cos(), f.sin()) }).collect();
+                p.line(pts, Stroke::new(2.2, c(t.accent)));
+                ctx.request_repaint_after(Duration::from_millis(33));
             }
         }
-        let tip = if art::original_theme(&w.id).is_some() { format!("{} · drawn by Ronin Bar", w.collection) }
-            else if w.page.is_empty() { w.collection.clone() }
-            else if w.resolution.is_empty() { format!("{}\n{}", w.collection, w.page) }
-            else { format!("{} · {}\n{}", w.collection, w.resolution, w.page) };
+        // Resting on a picture for a moment starts its download, so a click sets it at once.
+        if r.hovered() {
+            match &self.hover_wall {
+                Some((id, since)) if *id == w.id => if since.elapsed() >= Duration::from_millis(220) { self.prefetch(w.clone()); },
+                _ => self.hover_wall = Some((w.id.clone(), Instant::now())),
+            }
+        }
+        let tip = if art::original_theme(&w.id).is_some() { "Drawn by Ronin Bar".to_string() }
+            else if w.resolution.is_empty() { w.collection.clone() }
+            else { format!("{} · {}", w.collection, w.resolution) };
         r.on_hover_text(tip)
     }
 
@@ -562,9 +654,9 @@ impl Bar {
     }
 
     fn tick(&mut self) {
-        let done = self.fetched.lock().ok().and_then(|mut d| d.take());
-        if let Some((id, r)) = done {
-            // Only set it if it is still the one asked for last.
+        let done: Vec<_> = self.fetched.lock().map(|mut d| d.drain(..).collect()).unwrap_or_default();
+        for (id, r) in done {
+            // Only set it if it is still the one asked for last (early downloads just wait on disk).
             if self.fetching.as_deref() == Some(id.as_str()) {
                 self.fetching = None;
                 match r { Ok(()) => self.set_wallpaper(&id), Err(e) => self.fetch_error = Some(e) }
@@ -781,7 +873,12 @@ impl Bar {
         let playing_now = self.media.lock().ok().and_then(|m| m.clone());
         if playing_now.is_some() { self.media_last = playing_now.clone(); }
         let grow = ui.ctx().animate_bool_with_time(egui::Id::unique("ronin-media-notch"), playing_now.is_some(), 0.28);
-        let notch = Rect::from_center_size(full.center(), vec2(CLOCK_W + MEDIA_W * grow, BAR_HEIGHT));
+        // The notch grows only as far as the room before the controls (as they were last frame),
+        // so the title never runs under the battery or the CPU figure.
+        let room = (2.0 * (self.ctrl_left - 10.0 - full.center().x) - CLOCK_W).clamp(0.0, MEDIA_W);
+        let media_w = if room < 90.0 { 0.0 } else { room };
+        let grow = if media_w > 0.0 { grow } else { 0.0 };
+        let notch = Rect::from_center_size(full.center(), vec2(CLOCK_W + media_w * grow, BAR_HEIGHT));
         if grow > 0.01 { ui.painter().rect_filled(notch.shrink2(vec2(4.0, 5.0)), 13.0, c(t.surface).gamma_multiply(0.95 * grow)); }
         let clock = Rect::from_min_size(notch.min, vec2(CLOCK_W, BAR_HEIGHT));
         if grow > 0.01 {
@@ -831,6 +928,7 @@ impl Bar {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
                 self.controls(ui, &s);
+                self.ctrl_left = ui.min_rect().left();
             });
         });
 
@@ -1026,26 +1124,17 @@ impl Bar {
             let h = if m.playing { 4.0 + 9.0 * (0.5 + 0.5 * (time * (5.3 + kf * 1.9) + kf * 1.7).sin()) } else { 3.0 };
             p.rect_filled(Rect::from_center_size(pos2(eq_x + kf * 5.0, cy), vec2(3.0, h)), 1.5, fade(c(t.accent)));
         }
-        // The title (and artist), gliding when longer than its room.
-        let text_r = Rect::from_min_max(pos2(art_r.right() + 8.0, rect.top()), pos2(eq_x - 10.0, rect.bottom()));
+        // The title (and artist) on a small LED board: it runs along like the destination sign
+        // on a bus whenever it is longer than the board, playing or paused.
+        let board = Rect::from_min_max(pos2(art_r.right() + 8.0, cy - 10.0), pos2(eq_x - 12.0, cy + 10.0));
         let label = if m.artist.is_empty() { m.title.clone() } else { format!("{}  ·  {}", m.title, m.artist) };
-        let gal = p.layout_no_wrap(label, FontId::proportional(12.5), fade(c(t.fg)));
-        let tp = p.with_clip_rect(text_r.intersect(p.clip_rect()));
-        let y = cy - gal.size().y / 2.0;
-        if gal.size().x <= text_r.width() {
-            tp.galley(pos2(text_r.left(), y), gal, fade(c(t.fg)));
-        } else {
-            let lap = gal.size().x + 48.0;
-            let off = if m.playing { (time * 26.0) % lap } else { 0.0 };
-            tp.galley(pos2(text_r.left() - off, y), gal.clone(), fade(c(t.fg)));
-            tp.galley(pos2(text_r.left() - off + lap, y), gal, fade(c(t.fg)));
-        }
+        let scrolling = led_board(&p, board, &label, time, c(theme::mix(t.bg, [0, 0, 0], 0.55)), c(t.accent), grow);
         let tip = format!("{}\n{}{}", m.title, if m.artist.is_empty() { String::new() } else { format!("{}\n", m.artist) }, m.app);
         let r = r.on_hover_text(tip);
         if r.clicked() { self.toggle_popup(Popup::Media, self.along(rect)); }
         if r.middle_clicked() { self.media_toggle(); }
-        // Smooth while playing: a frame every 33 ms (the popup asks for more while it is open).
-        if m.playing && self.bar_hide == 0 { ctx.request_repaint_after(Duration::from_millis(33)); }
+        // Smooth while it plays or the board runs: a frame every 33 ms.
+        if (m.playing || scrolling) && self.bar_hide == 0 { ctx.request_repaint_after(Duration::from_millis(33)); }
     }
 
     /// The player popup, a compact card: the picture and the title, artist and app beside it
@@ -2212,13 +2301,16 @@ impl Bar {
     fn tab_wallpapers(&mut self, ui: &mut egui::Ui) {
         let t = self.theme();
         let p = self.progress.lock().map(|p| p.clone()).unwrap_or_default();
+        let more = self.more.lock().map(|m| m.clone()).unwrap_or_default();
         let list = self.walls();
         let downloaded = self.catalog.lock().map(|l| l.len()).unwrap_or(0);
+        let wanted = COLLECTIONS.len() * PER_COLLECTION;
         ui.horizontal(|ui| {
-            if ui.button("previous").clicked() { self.step_wallpaper(-1); }
-            if ui.button("next").clicked() { self.step_wallpaper(1); }
-            if ui.button("random").clicked() { self.random_wallpaper(); }
-            ui.label("change every");
+            if ui.button("Previous").clicked() { self.step_wallpaper(-1); }
+            if ui.button("Next").clicked() { self.step_wallpaper(1); }
+            if ui.button("Shuffle").clicked() { self.random_wallpaper(); }
+            ui.add_space(8.0);
+            ui.label(RichText::new("Change every").color(c(t.muted)));
             let label = |m: u32| if m == 0 { "never".to_string() } else if m < 60 { format!("{m} min") } else { format!("{} h", m / 60) };
             egui::ComboBox::from_id_salt("auto").selected_text(label(self.settings.auto_change_minutes)).show_ui(ui, |ui| {
                 for m in AUTO_CHANGE_CHOICES {
@@ -2226,64 +2318,50 @@ impl Bar {
                 }
             });
         });
-        if p.running {
-            ui.label(RichText::new(format!("Getting previews of the most-loved anime wallpapers from wallhaven.cc…  {}/{}", p.done, p.total)).color(c(t.muted)).size(12.0));
-        } else if p.error.is_some() && downloaded < COLLECTIONS.len() * PER_COLLECTION {
-            ui.label(RichText::new(format!("{} of {} anime wallpapers ready. Check the internet connection and try again.", downloaded, COLLECTIONS.len() * PER_COLLECTION)).color(c(t.accent)).size(12.0))
-                .on_hover_text(p.error.clone().unwrap_or_default());
+        // One quiet status line at most.
+        let status = if self.fetching.is_some() { Some(("Downloading the full picture…".to_string(), false)) }
+            else if self.fetch_error.is_some() { Some(("That wallpaper could not be downloaded. Try again in a minute.".to_string(), true)) }
+            else if p.running { Some((format!("Getting new wallpapers…  {}/{}", p.done, p.total), false)) }
+            else if p.error.is_some() && downloaded < wanted { Some((format!("{downloaded} of {wanted} wallpapers ready. Check the internet connection and try again."), true)) }
+            else { None };
+        if let Some((text, warn)) = status {
+            ui.add_space(2.0);
+            ui.label(RichText::new(text).color(c(if warn { t.accent } else { t.muted })).size(12.0)).on_hover_text(self.fetch_error.clone().or(p.error.clone()).unwrap_or_default());
         }
-        if self.fetching.is_some() {
-            ui.label(RichText::new("Downloading the full picture…").color(c(t.muted)).size(12.0));
-        } else if let Some(e) = &self.fetch_error {
-            ui.label(RichText::new("That wallpaper could not be downloaded. Try again in a minute.").color(c(t.accent)).size(12.0)).on_hover_text(e.clone());
-        }
-        if !p.running && downloaded < COLLECTIONS.len() * PER_COLLECTION && ui.button("Get the anime wallpapers").clicked() {
-            download::run(self.store.clone(), self.catalog.clone(), self.progress.clone(), self.settings.wallpaper.clone(), self.ctx.clone());
-        }
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         let ctx = ui.ctx().clone();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let names: Vec<&str> = std::iter::once(art::ORIGINALS_NAME).chain(COLLECTIONS.iter().map(|c| c.name))
-                .chain(github::packs().iter().map(|p| p.name)).collect();
-            for name in names {
-                if name == COLLECTIONS[0].name { ui.add_space(4.0); ui.label(RichText::new("FROM WALLHAVEN.CC").color(c(t.accent)).size(11.0)); }
-                let pack = github::packs().iter().find(|p| p.name == name);
-                if pack.is_some() && name == github::packs()[0].name {
-                    ui.add_space(4.0);
-                    section(ui, t, "From GitHub");
-                }
-                let items: Vec<&Wallpaper> = list.iter().filter(|w| w.collection == name).collect();
-                let title = match pack {
-                    Some(p) => format!("{name}  ·  {}/{}", items.len(), p.files.len()),
-                    None => format!("{name}  ·  {}", items.len()),
-                };
-                // The built-in and wallhaven sets start open; the big GitHub categories start closed.
-                egui::CollapsingHeader::new(RichText::new(title).strong()).id_salt(name).default_open(pack.is_none()).show(ui, |ui| {
-                    if let Some(p) = pack {
-                        let st = self.pack_states.lock().ok().and_then(|m| m.get(p.name).cloned()).unwrap_or_default();
-                        ui.horizontal(|ui| {
-                            if st.running {
-                                ui.label(RichText::new(format!("downloading {}/{}", st.done, st.total)).color(c(t.muted)).size(12.0));
-                            } else if items.len() < p.files.len() {
-                                let next = (p.files.len() - items.len()).min(download::BATCH);
-                                let label = if items.is_empty() { format!("get {next} (about {} MB)", next * 2) } else { format!("get {next} more (about {} MB)", next * 2) };
-                                if ui.small_button(label).clicked() {
-                                    download::pack(self.store.clone(), p, self.packs.clone(), self.pack_states.clone(), self.ctx.clone());
-                                }
-                                if let Some(e) = st.error { ui.label(RichText::new("some failed, try again").color(c(t.accent)).size(12.0)).on_hover_text(e); }
-                            }
-                        });
+            // Three to a row, filling the page's width.
+            const COLS: usize = 3;
+            let gap = 10.0;
+            let width = ((ui.available_width() - gap * (COLS as f32 - 1.0)) / COLS as f32).floor();
+            ui.spacing_mut().item_spacing = vec2(gap, gap);
+            for row in list.chunks(COLS) {
+                ui.horizontal(|ui| {
+                    for w in row {
+                        if self.tile(ui, &ctx, w, width).clicked() { let id = w.id.clone(); self.set_wallpaper(&id); }
                     }
-                    ui.horizontal_wrapped(|ui| {
-                        for w in items {
-                            let r = self.tile(ui, &ctx, w);
-                            if r.clicked() { let id = w.id.clone(); self.set_wallpaper(&id); }
-                        }
-                    });
                 });
-                ui.add_space(4.0);
             }
-            ui.label(RichText::new("Wallpapers from wallhaven.cc and GitHub belong to their artists; they are downloaded to this PC for personal use only. The Ronin originals are drawn by Ronin Bar itself.").color(c(t.muted)).size(11.0));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if more.running {
+                    ui.add(egui::Spinner::new().size(14.0).color(c(t.accent)));
+                    ui.label(RichText::new(format!("Adding wallpapers…  {}/{}", more.done, more.total)).color(c(t.muted)).size(12.0));
+                } else {
+                    let all = github::packs().iter().map(|p| p.files.len()).sum::<usize>();
+                    let have = self.packs.lock().map(|l| l.len()).unwrap_or(0);
+                    if have < all && ui.button(format!("More wallpapers  (+{})", download::BATCH)).clicked() {
+                        download::more(self.store.clone(), self.packs.clone(), self.more.clone(), self.ctx.clone());
+                    }
+                    if !p.running && downloaded < wanted && ui.button("Try again").clicked() {
+                        download::run(self.store.clone(), self.catalog.clone(), self.progress.clone(), self.settings.wallpaper.clone(), self.ctx.clone());
+                    }
+                    if let Some(e) = &more.error { ui.label(RichText::new("Some could not be downloaded").color(c(t.accent)).size(12.0)).on_hover_text(e); }
+                }
+            });
+            ui.add_space(10.0);
+            ui.label(RichText::new("Downloaded wallpapers belong to their artists and stay on this PC for personal use. The Ronin originals are drawn by Ronin Bar itself.").color(c(t.muted)).size(11.0));
         });
     }
 

@@ -66,6 +66,23 @@ pub fn wallpapers(p: &Pack) -> Vec<Wallpaper> {
     }).collect()
 }
 
+/// The next `n` pictures not here yet (`have` says which are), one from each category in turn, so
+/// each "more" brings a mix of every category.
+pub fn next_mixed(have: impl Fn(&Wallpaper) -> bool, n: usize) -> Vec<Wallpaper> {
+    let mut lists: Vec<std::vec::IntoIter<Wallpaper>> = packs().iter()
+        .map(|p| wallpapers(p).into_iter().filter(|w| !have(w)).collect::<Vec<_>>().into_iter()).collect();
+    let mut out = Vec::new();
+    while out.len() < n {
+        let before = out.len();
+        for l in lists.iter_mut() {
+            if out.len() == n { break }
+            if let Some(w) = l.next() { out.push(w); }
+        }
+        if out.len() == before { break }
+    }
+    out
+}
+
 /// Every wallpaper of every pack.
 pub fn all() -> Vec<Wallpaper> { packs().iter().flat_map(wallpapers).collect() }
 
@@ -100,5 +117,18 @@ mod tests {
             assert!(!w.url.contains('\'') && !w.url.contains(' '));
         }
         assert_eq!(id("anime/x.jpg"), id("anime/x.jpg"));
+    }
+
+    #[test]
+    fn more_is_a_mix_of_every_category() {
+        let n = packs().len();
+        let first = next_mixed(|_| false, n);
+        let mut cats: Vec<&str> = first.iter().map(|w| w.collection.as_str()).collect();
+        cats.dedup();
+        assert_eq!(cats.len(), n, "one of each category first");
+        let taken: Vec<String> = first.iter().map(|w| w.id.clone()).collect();
+        let next = next_mixed(|w| taken.contains(&w.id), 5);
+        assert!(next.iter().all(|w| !taken.contains(&w.id)));
+        assert_eq!(next_mixed(|_| true, 5).len(), 0);
     }
 }
