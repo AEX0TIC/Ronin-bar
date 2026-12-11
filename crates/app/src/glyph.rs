@@ -14,20 +14,21 @@ fn arc(p: &Painter, c: Pos2, r: f32, a0: f32, a1: f32, s: Stroke) {
 /// The Ronin mark: an open ensō (no master) cut by a katana through the gap.
 pub fn mark(p: &Painter, r: Rect, ring: Color32, blade: Color32) {
     let c = r.center();
-    let rad = r.width().min(r.height()) * 0.36;
+    let rad = r.width().min(r.height()) * 0.38;
     let (a0, a1) = (78f32.to_radians(), (78f32 + 318.0).to_radians());
     let n = 64;
     for i in 0..n {
         let t0 = i as f32 / n as f32;
         let t1 = (i + 1) as f32 / n as f32;
-        let w = rad * (0.10 + 0.30 * (1.0 - t0).powf(0.55) * (t0 * 10.0 + 0.35).min(1.0));
+        // At bar size the dry tail keeps some body, so the ring still reads as a ring.
+        let w = rad * (0.14 + 0.28 * (1.0 - t0).powf(0.55) * (t0 * 10.0 + 0.35).min(1.0));
         let (b0, b1) = (a0 + (a1 - a0) * t0, a0 + (a1 - a0) * t1);
         p.line_segment([pos2(c.x + rad * b0.cos(), c.y - rad * b0.sin()), pos2(c.x + rad * b1.cos(), c.y - rad * b1.sin())], Stroke::new(w, ring));
     }
     let ang = 54f32.to_radians();
     let u = vec2(ang.cos(), -ang.sin());
     let s = rad / 300.0;
-    p.line_segment([c - u * 170.0 * s, c + u * 420.0 * s], Stroke::new((rad * 0.09).max(1.2), blade));
+    p.line_segment([c - u * 170.0 * s, c + u * 420.0 * s], Stroke::new((rad * 0.12).max(1.6), blade));
     p.line_segment([c - u * 410.0 * s, c - u * 186.0 * s], Stroke::new((rad * 0.13).max(1.6), ring));
     let n2 = vec2(-u.y, u.x);
     p.line_segment([c - u * 176.0 * s - n2 * 46.0 * s, c - u * 176.0 * s + n2 * 46.0 * s], Stroke::new((rad * 0.06).max(1.0), blade));
