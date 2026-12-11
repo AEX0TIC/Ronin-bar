@@ -18,6 +18,16 @@ pub fn ago(then_ticks: i64, now_ticks: i64) -> Duration {
     if d <= 0 { Duration::ZERO } else { Duration::from_nanos((d as u64).saturating_mul(100)) }
 }
 
+/// Converts Windows' signed 100-nanosecond duration ticks without overflowing.
+pub fn duration_from_ticks(ticks: i64) -> Duration {
+    Duration::from_nanos((ticks.max(0) as u64).saturating_mul(100))
+}
+
+/// Converts a duration to Windows' signed 100-nanosecond ticks, clamping at its limit.
+pub fn ticks_from_duration(duration: Duration) -> i64 {
+    (duration.as_nanos() / 100).min(i64::MAX as u128) as i64
+}
+
 /// Now, in Windows' 100-nanosecond steps since 1601, from seconds since 1970.
 pub fn ticks_from_unix(since_1970: Duration) -> i64 {
     const EPOCH_DIFF: i64 = 116_444_736_000_000_000; // 1601 → 1970
@@ -71,6 +81,11 @@ mod tests {
         assert_eq!(ticks_from_unix(Duration::ZERO), 116_444_736_000_000_000);
         assert_eq!(ago(i64::MAX, 0), Duration::from_nanos(u64::MAX));
         assert_eq!(ticks_from_unix(Duration::MAX), i64::MAX);
+        assert_eq!(duration_from_ticks(-1), Duration::ZERO);
+        assert_eq!(duration_from_ticks(10_000_000), Duration::from_secs(1));
+        assert_eq!(duration_from_ticks(i64::MAX), Duration::from_nanos(u64::MAX));
+        assert_eq!(ticks_from_duration(Duration::from_secs(1)), 10_000_000);
+        assert_eq!(ticks_from_duration(Duration::MAX), i64::MAX);
     }
 
     #[test]
