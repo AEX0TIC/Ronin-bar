@@ -40,7 +40,7 @@ fn main() {
 
     if !install::running_installed() {
         let dir = install::install_dir();
-        let q = format!("Install Ronin Bar for your Windows account?\n\nEverything goes into one folder:\n{}\n\nIt puts a smart dock at the top of the screen in place of the Windows taskbar (you can turn that off), and brings 80 anime wallpapers from wallhaven.cc. Uninstall any time from Settings → Apps.", dir.display());
+        let q = format!("Install Ronin Bar for your Windows account?\n\nEverything goes into one folder:\n{}\n\nIt puts a smart dock at the top of the screen in place of the Windows taskbar (you can turn that off), and brings over 200 wallpapers from wallhaven.cc. Uninstall any time from Settings → Apps.", dir.display());
         if !sys::ask("Install Ronin Bar", &q) { return }
         if let Some(bar) = sys::find_window(ui::TITLE) { sys::close_window(bar); std::thread::sleep(std::time::Duration::from_millis(1500)); }
         match install::install() {
@@ -78,22 +78,48 @@ fn main() {
     }
 
     let (w, _, scale) = sys::primary_screen();
+    // DirectX 12 through wgpu by default; `--gl` (set by the watchdog when DirectX 12 could not
+    // start on this PC) draws with OpenGL as before.
+    let gl = std::env::args().any(|a| a == "--gl");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(ui::TITLE)
             .with_decorations(false).with_taskbar(false).with_always_on_top().with_resizable(false)
             .with_inner_size([w as f32 / scale, ui::BAR_HEIGHT]).with_position([0.0, 0.0])
             .with_icon(logo()),
+        renderer: if gl { eframe::Renderer::Glow } else { eframe::Renderer::Wgpu },
+        wgpu_options: wgpu_options(),
         // The bar and its popups are separate windows drawn one after the other; waiting for the
         // screen's refresh after each would halve how fast they react.
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         ..Default::default()
     };
     if eframe::run_native(ui::TITLE, options, Box::new(move |cc| Ok(Box::new(ui::Bar::new(cc, store, settings))))).is_err() {
-        // The window or its drawing could not carry on: tell the watchdog to start the bar again.
         sys::show_taskbar(None);
-        std::process::exit(3);
+        // DirectX 12 never drew a frame: ask the watchdog to start the bar again with OpenGL.
+        // Otherwise the window or its drawing could not carry on: just start it again.
+        std::process::exit(if !gl && !ui::FIRST_FRAME.load(std::sync::atomic::Ordering::Relaxed) { NO_DX12 } else { 3 });
     }
+}
+
+/// Exit code of a bar whose DirectX 12 drawing could not start.
+#[cfg(windows)]
+const NO_DX12: i32 = 4;
+
+/// wgpu on DirectX 12 only, through DirectComposition (so the frosted-glass windows can be see-through),
+/// on the power-saving graphics card, without waiting for the screen's refresh (as with OpenGL).
+#[cfg(windows)]
+fn wgpu_options() -> eframe::WgpuConfiguration {
+    use eframe::egui_wgpu::WgpuSetup;
+    let mut o = eframe::WgpuConfiguration::default();
+    o.surface.present_mode = wgpu::PresentMode::AutoNoVsync;
+    o.surface.desired_maximum_frame_latency = Some(1);
+    if let WgpuSetup::CreateNew(c) = &mut o.wgpu_setup {
+        c.instance_descriptor.backends = wgpu::Backends::DX12;
+        c.instance_descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        c.power_preference = wgpu::PowerPreference::LowPower;
+    }
+    o
 }
 
 /// Keeps the bar running. A bar that ends normally (Quit, Uninstall, an update, signing out)
@@ -115,14 +141,18 @@ fn watch(store: &store::Store) {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut failures: Vec<Instant> = Vec::new();
     let mut first = true;
+    // Set once DirectX 12 has failed to start here: from then on the bar draws with OpenGL.
+    let mut gl = false;
     loop {
         let mut cmd = std::process::Command::new(&exe);
         cmd.arg("--bar");
         if first && updated { cmd.arg("--updated"); }
+        if gl { cmd.arg("--gl"); }
         first = false;
         let Ok(mut child) = cmd.spawn() else { return };
         match child.wait() {
             Ok(status) if status.success() => return,
+            Ok(status) if status.code() == Some(NO_DX12) && !gl => { gl = true; continue }
             _ => {}
         }
         // It ended unexpectedly: Windows' taskbar comes back until the bar is up again.

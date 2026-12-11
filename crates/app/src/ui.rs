@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
 pub const TITLE: &str = "Ronin Bar";
+/// Set once the bar has drawn its first frame (so a later failure is not taken for a PC without DirectX 12).
+pub static FIRST_FRAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const PANEL_TITLE: &str = "Ronin Bar · control";
 const POPUP_TITLE: &str = "Ronin Bar · popup";
 /// Bar height in logical pixels.
@@ -2646,6 +2648,7 @@ impl Bar {
 
 impl eframe::App for Bar {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        FIRST_FRAME.store(true, std::sync::atomic::Ordering::Relaxed);
         let ctx = ui.ctx().clone();
         if self.styled != self.theme().id { ctx.set_visuals(visuals(self.theme())); self.styled = self.theme().id; }
         // Background threads wake the bar when something changes; this only keeps the clock going.

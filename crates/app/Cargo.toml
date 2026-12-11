@@ -16,7 +16,10 @@ ronin-core = { path = "../core" }
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+# Drawn with wgpu on DirectX 12 (smooth, and it survives sleep); OpenGL stays in as a fallback for
+# PCs whose graphics driver has no working DirectX 12.
+eframe = { version = "0.37", default-features = false, features = ["wgpu_no_default_features", "glow", "default_fonts"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
 egui_extras = { version = "0.37", default-features = false, features = ["image", "file"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
