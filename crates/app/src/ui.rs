@@ -179,7 +179,7 @@ pub struct Bar {
 }
 
 fn popup_size(p: Popup) -> (f32, f32) {
-    match p { Popup::Launcher => (440.0, 600.0), Popup::Calendar => (330.0, 392.0), Popup::Sound => (330.0, 178.0), Popup::Power => (300.0, 330.0), Popup::Battery => (330.0, 280.0), Popup::Network => (360.0, 470.0), Popup::Bluetooth => (360.0, 470.0), Popup::Quick => (3.0 * TILE_W + 2.0 * TILE_GAP + 32.0, 520.0), Popup::Update => (400.0, 430.0), Popup::Focus => (340.0, 400.0), Popup::Media => (360.0, 196.0), Popup::Notes => (380.0, 540.0) }
+    match p { Popup::Launcher => (440.0, 600.0), Popup::Calendar => (330.0, 392.0), Popup::Sound => (330.0, 178.0), Popup::Power => (300.0, 330.0), Popup::Battery => (330.0, 280.0), Popup::Network => (360.0, 470.0), Popup::Bluetooth => (360.0, 470.0), Popup::Quick => (3.0 * TILE_W + 2.0 * TILE_GAP + 32.0, 520.0), Popup::Update => (400.0, 430.0), Popup::Focus => (340.0, 400.0), Popup::Media => (360.0, 244.0), Popup::Notes => (380.0, 540.0) }
 }
 
 /// The focus timer as the settings describe it: a Pomodoro round, or a timer of the saved length.
@@ -1179,7 +1179,29 @@ impl Bar {
                 });
             });
         });
-        ui.add_space(8.0);
+        // A small ambient visualizer gives the player a little life without capturing audio:
+        // the bars are a deterministic animation driven only by the playback clock.
+        ui.add_space(9.0);
+        let (viz, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        if ui.is_rect_visible(viz) {
+            let painter = ui.painter();
+            painter.rect_filled(viz, 8.0, c(t.surface).gamma_multiply(0.55));
+            const BARS: usize = 40;
+            let gap = 2.0;
+            let bw = ((viz.width() - gap * (BARS - 1) as f32) / BARS as f32).max(1.0);
+            let phase = if m.playing { time } else { 0.0 };
+            for i in 0..BARS {
+                let x = viz.left() + i as f32 * (bw + gap);
+                let k = i as f32;
+                let wave_a = (phase * (2.7 + k * 0.095) + k * 1.71).sin().abs();
+                let wave_b = (phase * (1.3 + k * 0.047) - k * 0.83).cos().abs();
+                let envelope = (wave_a * 0.62 + wave_b * 0.38).clamp(0.0, 1.0);
+                let h = 3.0 + envelope * if m.playing { 23.0 } else { 7.0 };
+                let bar = Rect::from_center_size(pos2(x + bw * 0.5, viz.center().y), vec2(bw, h));
+                let strength = 0.42 + envelope * 0.58;
+                painter.rect_filled(bar, bw * 0.5, c(t.accent).gamma_multiply(strength));
+            }
+        }
         // Times either side of a thin progress bar.
         let end = m.end.as_secs_f32();
         let pos = m.position().as_secs_f32();
