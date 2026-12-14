@@ -574,6 +574,26 @@ pub fn appbar_remove(hwnd: HWND) {
     unsafe { let mut d = appbar_data(hwnd, Edge::Top); SHAppBarMessage(ABM_REMOVE, &mut d); }
 }
 
+/// True while what is in front is only a step between windows: Alt+Tab's switcher, Task View,
+/// the hand-over Windows does while switching, or no window at all. The bar keeps what it was
+/// doing through these, instead of flashing up for an instant between two fullscreen apps.
+pub fn transient_foreground() -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() { return true }
+        let mut class = [0u16; 64];
+        let n = GetClassNameW(fg, &mut class) as usize;
+        let cls = String::from_utf16_lossy(&class[..n.min(64)]);
+        matches!(cls.as_str(), "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "TaskSwitcherWnd" | "TaskSwitcherOverlayWnd" | "ForegroundStaging" | "Shell_TrayWnd")
+    }
+}
+
+/// Whether a fullscreen app is in front, keeping `before` while the foreground is only passing
+/// between windows (see [`transient_foreground`]).
+pub fn fullscreen_now(before: bool) -> bool {
+    if transient_foreground() { before } else { fullscreen_app_active() }
+}
+
 /// True while a fullscreen app or game covers the primary screen (the bar then steps back).
 pub fn fullscreen_app_active() -> bool {
     use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN};

@@ -20,8 +20,7 @@ static NOTIFY: OnceLock<Notify> = OnceLock::new();
 pub fn start(stats: Arc<Mutex<Stats>>, wake: impl Wake) {
     let wake = Mutex::new(wake);
     let _ = NOTIFY.set(Box::new(move || {
-        let full = sys::fullscreen_app_active();
-        if let Ok(mut s) = stats.lock() { s.fullscreen = full; }
+        if let Ok(mut s) = stats.lock() { s.fullscreen = sys::fullscreen_now(s.fullscreen); }
         if let Ok(w) = wake.lock() { w.wake(); }
     }));
     std::thread::spawn(|| unsafe {
