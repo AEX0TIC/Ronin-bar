@@ -94,7 +94,7 @@ fn run(stats: Arc<Mutex<Stats>>, rx: Receiver<Cmd>, wake: impl Wake) {
             cpu, ram: sys::ram_percent(), battery: sys::battery(),
             online: net.as_ref().map(sys::online).unwrap_or(false),
             volume: vol.as_ref().and_then(sys::volume_get),
-            fullscreen: sys::fullscreen_app_active(),
+            fullscreen: sys::fullscreen_now(stats.lock().map(|s| s.fullscreen).unwrap_or(false)),
             cursor_edge: edge,
             battery_left: sys::battery_detail().0, saver: sys::battery_detail().1, brightness,
         };

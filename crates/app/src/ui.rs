@@ -25,6 +25,8 @@ pub const BAR_W: f32 = 52.0;
 /// Dock icon size and slot width in logical pixels.
 const ICON: f32 = 20.0;
 const SLOT: f32 = 34.0;
+/// How long the way must stay clear before the bar comes back after stepping aside.
+const REVEAL_AFTER: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab { Wallpapers, Themes, Settings }
@@ -160,6 +162,10 @@ pub struct Bar {
     focus_draft: String,
     tab: Tab,
     confirm: Option<Confirm>,
+    /// When the bar last had to get out of the way (fullscreen, or a window under it).
+    away_at: Instant,
+    /// Whether a window was under the bar at the last look.
+    covering: bool,
     /// The question last brought into view, so it is scrolled to only once.
     confirm_shown: Option<Confirm>,
     last_change: Instant,
@@ -317,7 +323,7 @@ impl Bar {
         let pomodoro_init = focus_timer(&settings);
         Bar { store, settings, catalog, originals, packs, more: Default::default(), progress, fetching: None, fetched: Default::default(), inflight: Default::default(), hover_wall: None, ctrl_left: f32::INFINITY, wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
               popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), win_styled: HashMap::new(), panel_at: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
-              confirm: None, confirm_shown: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
+              confirm: None, confirm_shown: None, away_at: long_ago, covering: false, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
     }
 
@@ -620,7 +626,10 @@ impl Bar {
         // completely, so it never sits on that window's title bar or buttons. Resting the mouse at
         // the edge for half a second brings it back on purpose (never the corner where a window's
         // close / minimise / maximise buttons are).
-        let covering = auto && sys::window_under(edge, self.bar_px);
+        // While the foreground is only passing between windows (Alt+Tab, Task View), keep the
+        // last answer, so switching between two maximised windows never lets the bar flash up.
+        let covering = if sys::transient_foreground() { self.covering } else { auto && sys::window_under(edge, self.bar_px) };
+        self.covering = covering;
         let ppp = ctx.pixels_per_point();
         let (sw, sh) = ((self.screen_w * ppp) as i32, (self.screen_h * ppp) as i32);
         let corner = (190.0 * ppp) as i32;
@@ -636,7 +645,13 @@ impl Bar {
             if since.elapsed() >= Duration::from_millis(500) { self.inside_at = Instant::now(); }
             else { ctx.request_repaint_after(Duration::from_millis(60)); }
         } else { self.edge_since = None; }
-        let show = !full && (!covering || self.inside_at.elapsed() < Duration::from_millis(700));
+        let wanted = !full && (!covering || self.inside_at.elapsed() < Duration::from_millis(700));
+        // Away at once; back only once the way has stayed clear for a moment, so it never shows
+        // for an instant while Windows switches from one fullscreen or maximised window to another.
+        if !wanted { self.away_at = Instant::now(); }
+        let settled = self.away_at.elapsed() >= REVEAL_AFTER || inside || busy;
+        if wanted && !settled { ctx.request_repaint_after(REVEAL_AFTER.saturating_sub(self.away_at.elapsed())); }
+        let show = wanted && settled;
         // Out of the way at once (a fullscreen video or a maximised window must never see the bar
         // slide away); back in with a short slide.
         let shown_id = egui::Id::unique("ronin-bar-shown");
@@ -674,8 +689,11 @@ impl Bar {
         let fg = dock::foreground();
         if self.wins.iter().any(|w| w.hwnd == fg) { self.active = fg; }
         // Step back while a fullscreen app or game is in front.
+        // Stays below a fullscreen app, and only comes back on top once the bar is shown again,
+        // so it is never lifted over a fullscreen window for an instant while switching.
         let full = self.stats.lock().map(|s| s.fullscreen).unwrap_or(false);
-        if let Some(h) = self.hwnd { if full == self.topmost { self.topmost = !full; sys::set_topmost(h, self.topmost); } }
+        let below = full || self.away_at.elapsed() < REVEAL_AFTER;
+        if let Some(h) = self.hwnd { if below == self.topmost { self.topmost = !below; sys::set_topmost(h, self.topmost); } }
         // Explorer can bring the taskbar back or reset the work area (e.g. after it restarts).
         if self.hwnd.is_some() && self.guard_at.elapsed() >= Duration::from_secs(1) {
             self.guard_at = Instant::now();

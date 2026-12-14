@@ -304,6 +304,7 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 | Version | What changed |
 |---|---|
+| **1.1.3** | No more glimpses of the bar while switching between fullscreen apps or maximised windows |
 | **1.1.2** | Uninstall from the bar works again and leaves nothing behind; the bar hides the instant a window goes fullscreen or is maximised under it |
 | **1.1.1** | The media notch shows again on laptop screens: it moves left when the middle is tight, and the clock drops the date while something plays |
 | **1.1.0** | Drawn with DirectX 12 (OpenGL as a fallback); bus-sign song title in the notch that never overlaps the controls; instant wallpaper changes; one mixed wallpaper grid with 204 wallpapers in 17 themes; safer update check and overflow fixes (thanks @cryogenicdeadfrost) |
