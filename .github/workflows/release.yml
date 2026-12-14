@@ -1,26 +1,117 @@
-# Publish a release: Actions → release → Run workflow (on main). Running it again for the same
-# version replaces that release's files with a fresh build.
-# Builds ronin-bar.exe on Windows and publishes it with its SHA-256 as v<version from Cargo.toml>.
+# Publishes Ronin Bar as v<version in Cargo.toml>: builds ronin-bar.exe on Windows and uploads it
+# with its SHA-256. Installed copies pick it up through the in-app updater.
+#
+# Three ways it runs:
+#  • By itself, when a change to Cargo.toml lands on main and that version has no release yet
+#    (merging a "Version x.y.z" pull request is all it takes).
+#  • Actions → release → Run workflow with "bump" = patch / minor / major: raises the version,
+#    writes the release notes and the README history row from the pull requests merged since the
+#    last release (unless docs/release-notes/v<new>.md already exists), commits that to main and
+#    publishes, all in one go.
+#  • Run workflow with "bump" = none: builds the current version again and replaces its files.
 name: release
 on:
+  push:
+    branches: [main]
+    paths: [Cargo.toml]
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Raise the version first (none = rebuild the current version)
+        type: choice
+        options: [patch, minor, major, none]
+        default: patch
 permissions:
   contents: write
+  pull-requests: read
+concurrency: { group: release, cancel-in-progress: false }
 jobs:
   release:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with:
+          ref: main
+          fetch-depth: 0
+          # Kept only when this run has to commit the new version to main.
+          persist-credentials: ${{ github.event_name == 'workflow_dispatch' && inputs.bump != 'none' }}
+
+      - name: Decide the version
+        id: v
+        shell: pwsh
+        env:
+          GH_TOKEN: '${{ github.token }}'
+          BUMP: '${{ github.event_name == ''workflow_dispatch'' && inputs.bump || ''none'' }}'
+          EVENT: '${{ github.event_name }}'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
+          gh release view "v$v" *> $null
+          $released = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
+          if ($env:EVENT -eq 'push' -and $released) {
+            # Cargo.toml changed for some other reason: this version is already out.
+            Write-Host "v$v is already released; nothing to publish."
+            "skip=true" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          if ($env:BUMP -ne 'none') {
+            $p = $v.Split('.') | ForEach-Object { [int]$_ }
+            switch ($env:BUMP) {
+              'major' { $p = @(($p[0] + 1), 0, 0) }
+              'minor' { $p = @($p[0], ($p[1] + 1), 0) }
+              default { $p = @($p[0], $p[1], ($p[2] + 1)) }
+            }
+            $new = $p -join '.'
+            Write-Host "Raising $v to $new"
+            # Cargo.toml and the workspace's own entries in Cargo.lock.
+            (Get-Content Cargo.toml -Raw) -replace '(?m)^version = "\d+\.\d+\.\d+"', "version = `"$new`"" | Set-Content Cargo.toml -NoNewline
+            (Get-Content Cargo.lock -Raw) -replace '(name = "(ronin-bar|ronin-core|ronin-bar-slint)"\r?\nversion = )"[^"]+"', "`$1`"$new`"" | Set-Content Cargo.lock -NoNewline
+            # What's new: the pull requests merged since the last release, unless notes were written by hand.
+            $notesFile = "docs/release-notes/v$new.md"
+            $since = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .published_at)
+            $prs = gh pr list --repo $env:GITHUB_REPOSITORY --state merged --base main --limit 100 --search "merged:>$since" --json number,title,author | ConvertFrom-Json
+            $prs = @($prs | Where-Object { $_.title -notmatch '^Version \d' })
+            if (-not (Test-Path $notesFile)) {
+              $lines = @("### What's new in $new", "")
+              if ($prs.Count -eq 0) { $lines += "- Fixes and improvements" }
+              foreach ($pr in $prs) { $lines += "- $($pr.title) (#$($pr.number))" }
+              Set-Content $notesFile ($lines -join "`n") -NoNewline
+            }
+            # README version history: one row, newest first.
+            $summary = if ($prs.Count -gt 0) { ($prs | ForEach-Object { $_.title }) -join '; ' } else { 'Fixes and improvements' }
+            $summary = $summary -replace "\|", "/"
+            $readme = Get-Content README.md -Raw
+            $head = "| Version | What changed |`n|---|---|`n"
+            if ($readme.Contains($head) -and -not $readme.Contains("| **$new** |")) {
+              $readme = $readme.Replace($head, $head + "| **$new** | $summary |`n")
+              Set-Content README.md $readme -NoNewline
+            }
+            git config user.name 'AEX0TIC'
+            git config user.email '117584530+AEX0TIC@users.noreply.github.com'
+            git add Cargo.toml Cargo.lock README.md $notesFile
+            git commit -m "Version $new, README and release notes"
+            git push origin HEAD:main
+            $v = $new
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "sha=$(git rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
       - name: Test and build
+        if: steps.v.outputs.skip != 'true'
         run: |
           cargo test --locked --workspace
           cargo build --locked --release -p ronin-bar
+
       - name: Publish
+        if: steps.v.outputs.skip != 'true'
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}' }
+        env:
+          GH_TOKEN: '${{ github.token }}'
+          V: '${{ steps.v.outputs.version }}'
+          SHA: '${{ steps.v.outputs.sha }}'
         run: |
-          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(\d+\.\d+\.\d+)"').Matches[0].Groups[1].Value
+          $v = $env:V
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target/release/ronin-bar.exe "dist/Ronin-Bar-$v.exe"
           $h = (Get-FileHash "dist/Ronin-Bar-$v.exe" -Algorithm SHA256).Hash.ToLower()
@@ -34,5 +125,5 @@ jobs:
             gh release upload "v$v" dist/* --clobber
             gh release edit "v$v" --notes "$notes"
           } else {
-            gh release create "v$v" dist/* --title "Ronin Bar $v" --notes $notes --target $env:GITHUB_SHA
+            gh release create "v$v" dist/* --title "Ronin Bar $v" --notes $notes --target $env:SHA
           }
