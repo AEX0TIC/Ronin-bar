@@ -160,6 +160,8 @@ pub struct Bar {
     focus_draft: String,
     tab: Tab,
     confirm: Option<Confirm>,
+    /// The question last brought into view, so it is scrolled to only once.
+    confirm_shown: Option<Confirm>,
     last_change: Instant,
     screen_w: f32,
     screen_h: f32,
@@ -296,6 +298,7 @@ impl Bar {
         egui_extras::install_image_loaders(&cc.egui_ctx);
         cc.egui_ctx.all_styles_mut(|s| { s.spacing.button_padding = vec2(10.0, 5.0); s.spacing.item_spacing = vec2(8.0, 6.0); });
         let (stats, tx) = worker::start(cc.egui_ctx.clone());
+        crate::winwatch::start(stats.clone(), cc.egui_ctx.clone());
         let (net, net_tx) = net::start(cc.egui_ctx.clone());
         let (media, media_tx) = media::start(cc.egui_ctx.clone());
         let (bt, bt_tx) = bt::start(cc.egui_ctx.clone());
@@ -314,7 +317,7 @@ impl Bar {
         let pomodoro_init = focus_timer(&settings);
         Bar { store, settings, catalog, originals, packs, more: Default::default(), progress, fetching: None, fetched: Default::default(), inflight: Default::default(), hover_wall: None, ctrl_left: f32::INFINITY, wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
               popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), win_styled: HashMap::new(), panel_at: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
-              confirm: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
+              confirm: None, confirm_shown: None, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
     }
 
@@ -634,7 +637,10 @@ impl Bar {
             else { ctx.request_repaint_after(Duration::from_millis(60)); }
         } else { self.edge_since = None; }
         let show = !full && (!covering || self.inside_at.elapsed() < Duration::from_millis(700));
-        let v = ctx.animate_bool_with_time(egui::Id::unique("ronin-bar-shown"), show, 0.14);
+        // Out of the way at once (a fullscreen video or a maximised window must never see the bar
+        // slide away); back in with a short slide.
+        let shown_id = egui::Id::unique("ronin-bar-shown");
+        let v = if show { ctx.animate_bool_with_time(shown_id, true, 0.14) } else { ctx.animate_bool_with_time(shown_id, false, 0.0); 0.0 };
         let hide = (self.bar_px as f32 * (1.0 - v)).round() as i32;
         if hide != self.bar_hide { self.bar_hide = hide; sys::place(h, edge, self.bar_px, hide); }
         // Look again a few times a second, to notice a window moving under the bar or away.
@@ -2278,6 +2284,8 @@ impl Bar {
             Confirm::Uninstall => "Remove Ronin Bar and its wallpapers, bring the taskbar back, and put your old wallpaper and colours back?",
         };
         ui.add_space(8.0);
+        let t = self.theme();
+        let row = egui::Frame::new().stroke(Stroke::new(1.0, c(t.accent))).corner_radius(10.0).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
         ui.label(RichText::new(q).strong());
         ui.horizontal(|ui| {
             if ui.button("Yes").clicked() {
@@ -2298,6 +2306,11 @@ impl Bar {
             }
             if ui.button("No").clicked() { self.confirm = None; }
         });
+        });
+        // The question sits under the button that asked it, which can be below the bottom of a
+        // scrolled page (Uninstall is the last thing in Settings): bring it into view once.
+        if self.confirm_shown != Some(what) { row.response.scroll_to_me(Some(egui::Align::Center)); }
+        self.confirm_shown = self.confirm;
     }
 
     fn tab_wallpapers(&mut self, ui: &mut egui::Ui) {
