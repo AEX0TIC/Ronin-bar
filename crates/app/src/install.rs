@@ -82,15 +82,25 @@ pub fn uninstall(settings: &Settings) {
     if let Some(lnk) = start_menu_shortcut() { let _ = std::fs::remove_file(lnk); }
 }
 
-/// Deletes the install folder 2 seconds after this program exits (a running program's own file is
-/// locked). Call it last, right before exiting.
+/// Deletes the install folder about 2 seconds after this program exits (a running program's own
+/// file is locked), and tries once more a few seconds later if something still held it. Call it
+/// last, right before exiting.
+///
+/// `ping` makes the pause: `timeout` refuses to run without a console, which a program started
+/// from the bar never has, so the folder used to be removed too early and was left behind.
 pub fn remove_folder_after_exit() {
     let dir = install_dir();
-    // Only ever the install folder itself, quoted, after a 2-second pause; cmd.exe is part of Windows.
+    // Only ever the install folder itself, quoted; cmd.exe and ping are part of Windows.
     use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    let d = dir.display();
+    let wait = "ping -n 3 127.0.0.1 >nul";
     let _ = std::process::Command::new("cmd.exe")
         .arg("/c")
-        .raw_arg(format!("timeout /t 2 /nobreak >nul & rmdir /s /q \"{}\"", dir.display()))
+        .raw_arg(format!("{wait} & rmdir /s /q \"{d}\" & if exist \"{d}\" ({wait} & {wait} & rmdir /s /q \"{d}\")"))
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        // Never from inside the folder: Windows will not delete a folder that is in use as one.
+        .current_dir(std::env::temp_dir())
         .creation_flags(0x0800_0000)   // CREATE_NO_WINDOW
         .spawn();
 }

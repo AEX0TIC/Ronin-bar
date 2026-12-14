@@ -19,6 +19,7 @@
 #[cfg(windows)] mod update;
 #[cfg(windows)] mod wake;
 #[cfg(windows)] mod winrt;
+#[cfg(windows)] mod winwatch;
 #[cfg(windows)] mod worker;
 
 #[cfg(not(windows))]
