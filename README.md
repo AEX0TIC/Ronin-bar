@@ -298,12 +298,13 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 | `crates/core` | Themes, settings, the drawn wallpapers, night light, the calendar, Wi-Fi and Bluetooth rules, pins, the wallpaper catalogue and update checks. Tested on any OS, with no `unsafe` code |
 | `crates/app` | The Windows program: the bar, popups, dock, Wi-Fi (`net.rs`), Bluetooth (`bt.rs`), quick settings, downloads, the updater and the installer |
 
-**Publishing a release:** raise `version` in `Cargo.toml`, merge to `main`, then run **Actions → release**. Installed copies pick it up through the [updater](#updates).
+**Publishing a release:** run **Actions → release → Run workflow** and pick **patch**, **minor** or **major**. It raises the version, writes the release notes and this README's history row from the pull requests merged since the last release, builds the `.exe` and publishes it. Merging a pull request that raises `version` in `Cargo.toml` publishes it by itself too. Installed copies pick it up through the [updater](#updates).
 
 ## Version history
 
 | Version | What changed |
 |---|---|
+| **1.1.2** | Uninstall from the bar works again and leaves nothing behind; the bar hides the instant a window goes fullscreen or is maximised under it |
 | **1.1.1** | The media notch shows again on laptop screens: it moves left when the middle is tight, and the clock drops the date while something plays |
 | **1.1.0** | Drawn with DirectX 12 (OpenGL as a fallback); bus-sign song title in the notch that never overlaps the controls; instant wallpaper changes; one mixed wallpaper grid with 204 wallpapers in 17 themes; safer update check and overflow fixes (thanks @cryogenicdeadfrost) |
 | **1.0.0** | Notification centre with a bell on the bar; a calmer look with rounded, fading popups, sliding switches and steady readings; optional frosted glass on Windows 11; a sharper icon at small sizes |
