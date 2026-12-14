@@ -304,6 +304,7 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 | Version | What changed |
 |---|---|
+| **1.1.4** | 100 hand-picked wallpapers, each a different picture, all downloaded for you; F1 and other sports in, UFC and boxing out |
 | **1.1.3** | No more glimpses of the bar while switching between fullscreen apps or maximised windows |
 | **1.1.2** | Uninstall from the bar works again and leaves nothing behind; the bar hides the instant a window goes fullscreen or is maximised under it |
 | **1.1.1** | The media notch shows again on laptop screens: it moves left when the middle is tight, and the clock drops the date while something plays |
