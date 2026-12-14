@@ -7,7 +7,6 @@ pub mod bluetooth;
 pub mod calendar;
 pub mod dock;
 pub mod edge;
-pub mod github;
 pub mod launcher;
 pub mod media;
 pub mod pomodoro;

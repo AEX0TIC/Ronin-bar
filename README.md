@@ -41,7 +41,7 @@ The Windows taskbar sits at the bottom, opens Windows' own flyouts, and can't be
 - **Quick settings.** Airplane mode, night light, hotspot, accessibility, projection, Live captions and screen snip, plus brightness and volume sliders.
 - **Notification centre.** Notifications from every app, grouped and in sync with Windows, behind a bell that counts new ones.
 - **Focus timer.** Pomodoro 25 + 5 or 50 + 10, or a timer of any length, with your task shown on the bar.
-- **Over 1,500 wallpapers.** 204 favourites across 17 themes from Wallhaven plus 1,363 community wallpapers, with instant changes and an auto-rotate timer.
+- **100 hand-picked wallpapers.** Anime, F1 and other sports, and more, all downloaded for you, with instant changes and an auto-rotate timer.
 - **9 themes.** Each colours the bar and every popup, and sets Windows' dark or light mode and accent colour to match.
 - **Stays out of the way.** Hides when a window needs the space or something goes fullscreen, and can sit on the top, bottom, left or right.
 - **Light and safe.** A single 8 MB `.exe`, drawn with DirectX 12 (OpenGL fallback), self-updating with SHA-256 checks, no tracking, no admin rights.
@@ -206,10 +206,10 @@ The popups are kept ready in the background, so they open instantly and update l
 ## Wallpapers
 
 - **9 Ronin originals**, drawn by Ronin Bar itself at your screen's resolution: a lone ronin, a torii gate and a setting sun, one in each theme's colours. They work offline and change along with the theme.
-- **204 wallpapers** across 17 themes: Aesthetic, Lo-fi, Anime, Soldiers, Boxing, UFC, Guns, Philosophy, Samurai, Cyberpunk, Neon, Space, Cars, Mountains, Japan, Dark and Minimal. Each theme brings its 12 most-favourited of all time on [Wallhaven](https://wallhaven.cc), safe-for-work only.
-- **1,363 more** from the community collection [dharmx/walls](https://github.com/dharmx/walls), pinned to one commit so the files can never change. **More wallpapers** adds 24 at a time, a mix of every kind.
+- **100 wallpapers**, hand-picked from the most-favourited on [Wallhaven](https://wallhaven.cc), safe-for-work only, and each one a different picture: 26 anime, 40 sports (F1, football, basketball, rally and motocross, surfing and snowboarding), and a few each of samurai, cyberpunk, aesthetic, lo-fi, neon, space, cars, mountains, Japan, dark, minimal and soldiers.
+- **Nothing to download by hand.** On the first start the bar downloads all 100 (about 370 MB) in the background, 4 at a time. Each one shows in the grid as soon as its preview is in.
 
-Everything sits in one grid, every theme mixed together, with no categories to open. Previews load as you scroll. Resting the pointer on a picture starts its download, and the next wallpaper is fetched ahead of time, so a click or **Next** changes the wallpaper straight away. Pick previous, next or shuffle, or let the wallpaper change every 15 minutes to 3 hours. The pictures belong to their artists: they're downloaded to your PC for personal use and are not stored in this repository.
+Everything sits in one grid, every theme mixed together, with no categories to open. Once they're downloaded, a click or **Next** changes the wallpaper straight away. A picture clicked before its download finishes is fetched at once. Pick previous, next or shuffle, or let the wallpaper change every 15 minutes to 3 hours. The pictures belong to their artists: they're downloaded to your PC for personal use and are not stored in this repository.
 
 ## Themes
 
@@ -233,7 +233,7 @@ Only this repository's own release files are accepted, and only if their checksu
 | **Windows** | Windows 10 (version 1903 or newer) or Windows 11, 64-bit |
 | **Rights** | Your normal Windows account; no administrator needed |
 | **Internet** | Only for downloading wallpapers and updates. The bar, popups and Ronin wallpapers work offline |
-| **Disk** | About 8 MB for the program, plus about 2 MB per downloaded wallpaper |
+| **Disk** | About 8 MB for the program, plus about 370 MB for the 100 wallpapers |
 | **Optional hardware** | Wi-Fi adapter for the Wi-Fi popup, Bluetooth adapter for the Bluetooth popup, a laptop screen for the brightness slider (desktop monitors set their brightness on the monitor itself), a second screen for Project |
 | **Windows 11 extras** | Live captions needs Windows 11 22H2 or newer; on older Windows its tile is hidden |
 
@@ -274,7 +274,7 @@ Use **Settings → Apps → Ronin Bar → Uninstall**, or ⚙ **→ Uninstall** 
 | The Wi-Fi icon looks offline but the internet works | Hover it: Ronin shows what Windows reports. If it says *Not connected*, open the Wi-Fi popup to have it read again |
 | An app shows the wrong icon | Hover it to see its name, and [open an issue](https://github.com/AEX0TIC/Ronin-bar/issues) with that name |
 | No update popup | ⚙ → Settings → Updates → **Check for updates**; check that *Tell me when a new version is out* is ticked |
-| No wallpapers download | They need internet access to wallhaven.cc and github.com |
+| No wallpapers download | They need internet access to wallhaven.cc |
 
 ## Privacy and safety
 

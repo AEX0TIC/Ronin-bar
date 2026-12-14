@@ -4,8 +4,8 @@ use crate::{bt, dock, download, install, media, net, notify, store::Store, sys, 
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Rect, RichText, Sense, Stroke, Vec2};
 use ronin_core::settings::{Settings, AUTO_CHANGE_CHOICES};
 use ronin_core::theme::{self, tokens as tk, Theme, THEMES};
-use ronin_core::wallhaven::{self, Wallpaper, COLLECTIONS, PER_COLLECTION};
-use ronin_core::{art, dock as pins, github};
+use ronin_core::wallhaven::{self, Wallpaper};
+use ronin_core::{art, dock as pins};
 use ronin_core::pomodoro::{Mode, Phase, Pomodoro, PRESETS};
 use ronin_core::edge::{Edge, EDGES};
 use std::collections::{HashMap, HashSet};
@@ -62,8 +62,6 @@ pub struct Bar {
     catalog: Arc<Mutex<Vec<Wallpaper>>>,
     originals: Arc<Mutex<Vec<Wallpaper>>>,
     /// Downloaded pictures from GitHub, and how the "more wallpapers" download is going.
-    packs: Arc<Mutex<Vec<Wallpaper>>>,
-    more: download::MoreState,
     progress: Arc<Mutex<download::Progress>>,
     /// The wallpaper whose full picture is downloading to be set, where downloads report back,
     /// and which pictures are on their way (chosen, or fetched early while the pointer rests on them).
@@ -311,17 +309,16 @@ impl Bar {
         let (notes, notes_tx) = notify::start(cc.egui_ctx.clone());
         let catalog = Arc::new(Mutex::new(store.load_catalog()));
         let originals = Arc::new(Mutex::new(Vec::new()));
-        let packs = Arc::new(Mutex::new(store.load_packs()));
         let progress = Arc::new(Mutex::new(download::Progress::default()));
         let (w, h, scale) = sys::primary_screen();
         download::originals(store.clone(), (w.max(16) as u32, h.max(16) as u32), settings.theme.clone(), originals.clone(), cc.egui_ctx.clone());
         if settings.night_light { let _ = tx.send(worker::Cmd::Night(settings.night_strength)); }
-        if catalog.lock().map(|l| l.len()).unwrap_or(0) < COLLECTIONS.len() * PER_COLLECTION {
-            download::run(store.clone(), catalog.clone(), progress.clone(), settings.wallpaper.clone(), cc.egui_ctx.clone());
-        }
+        // All 100 wallpapers download by themselves; once they are in, this only tidies up.
+        let (fetched, inflight): (download::Fetched, download::InFlight) = Default::default();
+        download::run(store.clone(), catalog.clone(), progress.clone(), settings.wallpaper.clone(), fetched.clone(), inflight.clone(), cc.egui_ctx.clone());
         let long_ago = sys::ago(Duration::from_secs(5));
         let pomodoro_init = focus_timer(&settings);
-        Bar { store, settings, catalog, originals, packs, more: Default::default(), progress, fetching: None, fetched: Default::default(), inflight: Default::default(), hover_wall: None, ctrl_left: f32::INFINITY, wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
+        Bar { store, settings, catalog, originals, progress, fetching: None, fetched, inflight, hover_wall: None, ctrl_left: f32::INFINITY, wall_tx: sys::wallpaper_setter(), fetch_error: None, stats, tx, hwnd: None, bar_px: 0, bar_hide: 0, inside_at: Instant::now(), edge_since: None, topmost: true, panel: false, popup: None, popup_x: 0.0, popup_at: Instant::now(),
               popup_closed: None, cal: { let (y, m, _) = sys::today(); (y, m) }, bright_drag: None, bright_sent: Instant::now(), vol_drag: None, styled: "", popup_live: false, popup_size: (330.0, 392.0), quick_view: QuickView::Main, from_quick: false, quick_note: None, sticky: false, upd: Default::default(), upd_at: sys::ago(UPDATE_EVERY - Duration::from_secs(20)), upd_seen: None, upd_install: false, ctx: cc.egui_ctx.clone(), pomodoro: pomodoro_init, media, media_tx, media_tex: None, media_seek: None, media_last: None, notes, notes_tx, notes_seen: HashSet::new(), note_tex: HashMap::new(), win_styled: HashMap::new(), panel_at: None, focus_draft: String::new(), all_apps: Arc::new(Mutex::new(None)), all_apps_at: sys::ago(Duration::from_secs(3600)), apps_asked: Default::default(), search: String::new(), launcher_sel: 0, show_hidden: false, net, net_tx, bt, bt_tx, joining: None, net_scan_at: sys::ago(Duration::from_secs(60)), tab: Tab::Wallpapers,
               confirm: None, confirm_shown: None, away_at: long_ago, covering: false, last_change: Instant::now(), screen_w: w as f32 / scale, screen_h: h as f32 / scale, wins: Vec::new(), wins_at: long_ago, guard_at: long_ago,
               active: 0, refitted: HashMap::new(), icons: HashMap::new(), thumbs: HashMap::new() }
@@ -370,11 +367,10 @@ impl Bar {
         let _ = self.bt_tx.send(bt::BtCmd::StopScan);
     }
 
-    /// Built-in wallpapers first, then the downloaded ones with every theme mixed, then GitHub's.
+    /// Built-in wallpapers first, then the 100 downloaded ones with every theme mixed.
     fn walls(&self) -> Vec<Wallpaper> {
         let mut l = self.originals.lock().map(|l| l.clone()).unwrap_or_default();
         l.extend(wallhaven::interleave(self.catalog.lock().map(|l| l.clone()).unwrap_or_default()));
-        l.extend(self.packs.lock().map(|l| l.clone()).unwrap_or_default());
         l
     }
 
@@ -2334,10 +2330,9 @@ impl Bar {
     fn tab_wallpapers(&mut self, ui: &mut egui::Ui) {
         let t = self.theme();
         let p = self.progress.lock().map(|p| p.clone()).unwrap_or_default();
-        let more = self.more.lock().map(|m| m.clone()).unwrap_or_default();
         let list = self.walls();
         let downloaded = self.catalog.lock().map(|l| l.len()).unwrap_or(0);
-        let wanted = COLLECTIONS.len() * PER_COLLECTION;
+        let wanted = wallhaven::COUNT;
         ui.horizontal(|ui| {
             if ui.button("Previous").clicked() { self.step_wallpaper(-1); }
             if ui.button("Next").clicked() { self.step_wallpaper(1); }
@@ -2354,7 +2349,7 @@ impl Bar {
         // One quiet status line at most.
         let status = if self.fetching.is_some() { Some(("Downloading the full picture…".to_string(), false)) }
             else if self.fetch_error.is_some() { Some(("That wallpaper could not be downloaded. Try again in a minute.".to_string(), true)) }
-            else if p.running { Some((format!("Getting new wallpapers…  {}/{}", p.done, p.total), false)) }
+            else if p.running { Some((format!("Downloading wallpapers…  {}/{}", p.done, p.total), false)) }
             else if p.error.is_some() && downloaded < wanted { Some((format!("{downloaded} of {wanted} wallpapers ready. Check the internet connection and try again."), true)) }
             else { None };
         if let Some((text, warn)) = status {
@@ -2377,22 +2372,9 @@ impl Bar {
                 });
             }
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if more.running {
-                    ui.add(egui::Spinner::new().size(14.0).color(c(t.accent)));
-                    ui.label(RichText::new(format!("Adding wallpapers…  {}/{}", more.done, more.total)).color(c(t.muted)).size(12.0));
-                } else {
-                    let all = github::packs().iter().map(|p| p.files.len()).sum::<usize>();
-                    let have = self.packs.lock().map(|l| l.len()).unwrap_or(0);
-                    if have < all && ui.button(format!("More wallpapers  (+{})", download::BATCH)).clicked() {
-                        download::more(self.store.clone(), self.packs.clone(), self.more.clone(), self.ctx.clone());
-                    }
-                    if !p.running && downloaded < wanted && ui.button("Try again").clicked() {
-                        download::run(self.store.clone(), self.catalog.clone(), self.progress.clone(), self.settings.wallpaper.clone(), self.ctx.clone());
-                    }
-                    if let Some(e) = &more.error { ui.label(RichText::new("Some could not be downloaded").color(c(t.accent)).size(12.0)).on_hover_text(e); }
-                }
-            });
+            if !p.running && (p.error.is_some() || downloaded < wanted) && ui.button("Try again").clicked() {
+                download::run(self.store.clone(), self.catalog.clone(), self.progress.clone(), self.settings.wallpaper.clone(), self.fetched.clone(), self.inflight.clone(), self.ctx.clone());
+            }
             ui.add_space(10.0);
             ui.label(RichText::new("Downloaded wallpapers belong to their artists and stay on this PC for personal use. The Ronin originals are drawn by Ronin Bar itself.").color(c(t.muted)).size(11.0));
         });
