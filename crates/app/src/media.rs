@@ -101,6 +101,19 @@ fn watch(session: Session, tx: &Sender<MediaCmd>) -> Watched {
     Watched { session, tokens: (t0, t1, t2) }
 }
 
+fn is_playing(s: &Session) -> bool {
+    s.GetPlaybackInfo().ok().and_then(|i| i.PlaybackStatus().ok()) == Some(Status::Playing)
+}
+
+/// The session to show: Windows' current one when it is playing (or nothing else is), else the
+/// first one that is playing, so a paused tab never hides music playing in another app.
+fn pick_session(manager: &Manager) -> Option<Session> {
+    let current = manager.GetCurrentSession().ok();
+    if current.as_ref().is_some_and(is_playing) { return current }
+    let playing = manager.GetSessions().ok().and_then(|all| all.into_iter().find(is_playing));
+    playing.or(current)
+}
+
 fn run(state: Shared, rx: Receiver<MediaCmd>, tx: Sender<MediaCmd>, wake: impl Wake) {
     crate::sys::com_init_mta();
     let Ok(manager) = wait(Manager::RequestAsync(), Duration::from_secs(8)) else { return };
@@ -129,8 +142,9 @@ fn run(state: Shared, rx: Receiver<MediaCmd>, tx: Sender<MediaCmd>, wake: impl W
                 other => action = Some(other),
             }
         }
-        // Follow whichever session Windows calls current (the app you used last).
-        let current = manager.GetCurrentSession().ok();
+        // Follow whichever session Windows calls current (the app you used last), unless it is
+        // paused while another app is playing: then show the one that is playing.
+        let current = pick_session(&manager);
         let same = match (&watched, &current) {
             (Some(w), Some(c)) => w.session.as_raw() == c.as_raw() || w.session.SourceAppUserModelId().ok() == c.SourceAppUserModelId().ok(),
             (None, None) => true,
