@@ -462,24 +462,82 @@ pub fn refit(raw: isize) {
     }
 }
 
-/// True when the window in front (another app's) reaches into the bar's strip, so the bar would
-/// cover part of it: a maximised window, or one dragged against that edge.
+/// What a top-level window is, for deciding whether an app sits under the bar.
+#[derive(PartialEq)]
+enum Kind {
+    /// An app's real window: visible, not minimised, not a tool window, popup or overlay.
+    App,
+    /// The desktop, the Windows taskbar, or one of Ronin Bar's own windows.
+    Desktop,
+    /// Anything else: a tooltip, menu, tab preview, input window, click-through overlay, a
+    /// window on another virtual desktop, or something tiny.
+    Other,
+}
+
+unsafe fn kind(h: HWND) -> Kind {
+    if h.is_invalid() || h == GetDesktopWindow() || h == GetShellWindow() { return Kind::Desktop }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(h, Some(&mut pid));
+    if pid == windows::Win32::System::Threading::GetCurrentProcessId() { return Kind::Desktop }
+    let mut class = [0u16; 64];
+    let n = GetClassNameW(h, &mut class) as usize;
+    let cls = String::from_utf16_lossy(&class[..n.min(64)]);
+    if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") { return Kind::Desktop }
+    if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() { return Kind::Other }
+    let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+    if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0) != 0 { return Kind::Other }
+    if !GetWindow(h, GW_OWNER).unwrap_or_default().is_invalid() { return Kind::Other }
+    let mut cloaked = 0u32;
+    let _ = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+        &mut cloaked as *mut u32 as *mut c_void, std::mem::size_of::<u32>() as u32);
+    if cloaked != 0 { return Kind::Other }
+    match frame(h) { Some(r) if r.right - r.left >= 120 && r.bottom - r.top >= 80 => Kind::App, _ => Kind::Other }
+}
+
+/// A window's visible frame (GetWindowRect includes invisible resize borders).
+unsafe fn frame(h: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    let visible = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(h, windows::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS,
+        &mut r as *mut RECT as *mut c_void, std::mem::size_of::<RECT>() as u32).is_ok();
+    if !visible && GetWindowRect(h, &mut r).is_err() { return None }
+    Some(r)
+}
+
+/// The front-most app window that is not always-on-top (an always-on-top mini player or
+/// sticky note is not the window you are working in).
+unsafe fn front_app_window() -> Option<HWND> {
+    unsafe extern "system" fn each(h: HWND, found: LPARAM) -> windows::core::BOOL {
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOPMOST.0 == 0 && kind(h) == Kind::App {
+            *(found.0 as *mut HWND) = h;
+            return false.into()
+        }
+        true.into()
+    }
+    let mut found = HWND::default();
+    // Windows lists top-level windows from front to back.
+    let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut HWND as isize));
+    (!found.is_invalid()).then_some(found)
+}
+
+/// True when the app you are using reaches into the bar's strip, so the bar would cover part of
+/// it: a maximised window, or one dragged against that edge.
+///
+/// The app is the window in front, or the window that owns it. When what is in front is only a
+/// helper (a tooltip, a menu, a tab preview, the window that takes keyboard input), the app is
+/// the front-most real window behind it, so a key press or a closing tab never brings the bar
+/// down over a maximised window.
 pub fn window_under(edge: Edge, thick: i32) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.is_invalid() || fg == GetDesktopWindow() || fg == GetShellWindow() || IsIconic(fg).as_bool() || !IsWindowVisible(fg).as_bool() { return false }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(fg, Some(&mut pid));
-        if pid == windows::Win32::System::Threading::GetCurrentProcessId() { return false }
-        // The desktop itself (Explorer's wallpaper window) is not "a window under the bar".
-        let mut class = [0u16; 64];
-        let n = GetClassNameW(fg, &mut class) as usize;
-        let cls = String::from_utf16_lossy(&class[..n.min(64)]);
-        if cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" { return false }
-        let mut r = RECT::default();
-        let visible = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(fg, windows::Win32::Graphics::Dwm::DWMWA_EXTENDED_FRAME_BOUNDS,
-            &mut r as *mut RECT as *mut c_void, std::mem::size_of::<RECT>() as u32).is_ok();
-        if !visible && GetWindowRect(fg, &mut r).is_err() { return false }
+        let root = GetAncestor(fg, GA_ROOTOWNER);
+        let root = if root.is_invalid() { fg } else { root };
+        let app = match kind(root) {
+            Kind::App => root,
+            Kind::Desktop => return false,
+            Kind::Other => match front_app_window() { Some(h) => h, None => return false },
+        };
+        let Some(r) = frame(app) else { return false };
         let s = strip(edge, thick, 0);
         r.left < s.right && r.right > s.left && r.top < s.bottom && r.bottom > s.top
     }
