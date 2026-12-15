@@ -83,8 +83,8 @@ pub struct Bar {
     /// a popup was open).
     bar_hide: i32,
     inside_at: Instant,
-    /// When the mouse started resting at the top edge (over a maximised window).
-    edge_since: Option<Instant>,
+    /// When and where the mouse started resting at the edge (over a maximised window).
+    edge_since: Option<(Instant, (i32, i32))>,
     topmost: bool,
     panel: bool,
     /// The open popup, the bar position it hangs from, when it opened, and the last one closed.
@@ -680,11 +680,18 @@ impl Bar {
         });
         // Over a maximised window the bar never comes down by itself; resting at the edge brings
         // it back only if that is switched on in Settings.
-        if covering && resting && self.settings.reveal_at_edge {
-            let since = *self.edge_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= Duration::from_millis(500) { self.inside_at = Instant::now(); }
-            else { ctx.request_repaint_after(Duration::from_millis(60)); }
-        } else { self.edge_since = None; }
+        // It must be a deliberate pause: the mouse held still at the edge for a second. Passing
+        // over the edge on the way to a browser tab or a menu never counts.
+        let still = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() <= (12.0 * ppp) as i32 && (a.1 - b.1).abs() <= (12.0 * ppp) as i32;
+        match (covering && resting && self.settings.reveal_at_edge, at) {
+            (true, Some(p)) => {
+                let (since, spot) = match self.edge_since { Some((t, s)) if still(s, p) => (t, s), _ => (Instant::now(), p) };
+                self.edge_since = Some((since, spot));
+                if since.elapsed() >= Duration::from_millis(1000) { self.inside_at = Instant::now(); }
+                else { ctx.request_repaint_after(Duration::from_millis(60)); }
+            }
+            _ => self.edge_since = None,
+        }
         let wanted = !full && (!covering || self.inside_at.elapsed() < Duration::from_millis(700));
         // Away at once; back only once the way has stayed clear for a moment, so it never shows
         // for an instant while Windows switches from one fullscreen or maximised window to another.
@@ -2330,7 +2337,7 @@ impl Bar {
                     }
                     if self.settings.auto_hide {
                         group_rule(ui, t);
-                        if self.setting_row(ui, "Bring it back at the screen edge", Some("Over a maximised window, rest the mouse at the edge."), self.settings.reveal_at_edge) {
+                        if self.setting_row(ui, "Bring it back at the screen edge", Some("Over a maximised window, hold the mouse still at the edge for a second."), self.settings.reveal_at_edge) {
                             self.settings.reveal_at_edge = !self.settings.reveal_at_edge;
                             self.save();
                         }
