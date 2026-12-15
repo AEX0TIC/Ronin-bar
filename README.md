@@ -304,6 +304,7 @@ cargo build --release -p ronin-bar   # target\release\ronin-bar.exe
 
 | Version | What changed |
 |---|---|
+| **1.1.6** | The bar stays hidden over a maximised window while you type or close tabs; bringing it back at the edge needs a deliberate one-second pause |
 | **1.1.5** | Song and video titles in Hindi, Japanese, Arabic and every other script show properly, not as boxes; the bar shows whichever app is actually playing |
 | **1.1.4** | 100 hand-picked wallpapers, each a different picture, all downloaded for you; F1 and other sports in, UFC and boxing out |
 | **1.1.3** | No more glimpses of the bar while switching between fullscreen apps or maximised windows |
