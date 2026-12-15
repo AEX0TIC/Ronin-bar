@@ -4,13 +4,13 @@
 use crate::theme::{Rgb, Theme, THEMES};
 
 /// Ids of the built-in wallpapers, one per theme, in theme order.
-pub const ORIGINAL_IDS: [&str; 9] = ["ronin1", "ronin2", "ronin3", "ronin4", "ronin5", "ronin6", "ronin7", "ronin8", "ronin9"];
+pub const ORIGINAL_IDS: [&str; 10] = ["ronin1", "ronin2", "ronin3", "ronin4", "ronin5", "ronin6", "ronin7", "ronin8", "ronin9", "ronin10"];
 
 /// Bumped whenever the drawing changes, so wallpapers drawn by an older version are redrawn.
 pub const ART_VERSION: u32 = 2;
 
 /// Where the sun stands (fraction of the width) in each theme's wallpaper.
-const SUN_X: [f32; 9] = [0.70, 0.30, 0.64, 0.36, 0.68, 0.32, 0.66, 0.34, 0.72];
+const SUN_X: [f32; 10] = [0.70, 0.30, 0.64, 0.36, 0.68, 0.32, 0.66, 0.34, 0.72, 0.38];
 pub const ORIGINALS_NAME: &str = "Ronin originals";
 
 /// The built-in wallpaper drawn in this theme's colours.
