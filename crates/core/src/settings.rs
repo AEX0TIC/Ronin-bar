@@ -52,13 +52,15 @@ pub struct Settings {
     pub launch_counts: Vec<(String, u32)>,
     /// Windows 11: frosted glass behind the popups and the panel (Windows draws the blur).
     pub glass: bool,
+    /// Show what is playing on the scrolling LED strip instead of as plain text.
+    pub led_title: bool,
     /// Filled once, the first time Ronin Bar changes anything.
     pub original: Option<Original>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { theme: "samurai".into(), wallpaper: String::new(), auto_change_minutes: 0, start_with_windows: true, pinned: Vec::new(), hide_taskbar: true, auto_hide: true, reveal_at_edge: false, bar_edge: "top".into(), focus_mode: "pomodoro".into(), focus_preset: 0, timer_minutes: 60, night_light: false, night_strength: crate::night::DEFAULT_STRENGTH, update_popup: true, auto_update: false, hidden_apps: Vec::new(), launch_counts: Vec::new(), glass: false, original: None }
+        Settings { theme: "graphite".into(), wallpaper: String::new(), auto_change_minutes: 0, start_with_windows: true, pinned: Vec::new(), hide_taskbar: true, auto_hide: true, reveal_at_edge: false, bar_edge: "top".into(), focus_mode: "pomodoro".into(), focus_preset: 0, timer_minutes: 60, night_light: false, night_strength: crate::night::DEFAULT_STRENGTH, update_popup: true, auto_update: false, hidden_apps: Vec::new(), launch_counts: Vec::new(), glass: false, led_title: false, original: None }
     }
 }
 
@@ -99,7 +101,7 @@ mod tests {
     fn bad_values_become_defaults() {
         let s = Settings::from_json(r#"{"theme":"nope","auto_change_minutes":7,"wallpaper":"../x","start_with_windows":false,"pinned":["C:\\a\\x.exe","evil.bat"]}"#);
         assert_eq!(s.pinned, vec![r"C:\a\x.exe".to_string()]);
-        assert_eq!(s.theme, "samurai");
+        assert_eq!(s.theme, "graphite");
         assert_eq!(s.auto_change_minutes, 0);
         assert_eq!(s.wallpaper, "");
         assert!(!s.start_with_windows);

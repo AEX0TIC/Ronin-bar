@@ -8,6 +8,7 @@
 #[cfg(windows)] mod bt;
 #[cfg(windows)] mod dock;
 #[cfg(windows)] mod download;
+#[cfg(windows)] mod fonts;
 #[cfg(windows)] mod glyph;
 #[cfg(windows)] mod install;
 #[cfg(windows)] mod media;
