@@ -1,9 +1,13 @@
-# Every push and pull request: tests and lint on Linux (core) and Windows (the whole app),
+# Pushes to main and every pull request: tests and lint on Linux (core) and Windows (the whole app),
 # plus a release build of ronin-bar.exe you can download from the run's summary.
+# A pull request branch runs once (pull_request), not twice. For a test build of a branch
+# without a pull request, start this workflow by hand from the Actions tab.
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
