@@ -11,7 +11,7 @@
   <p>
     <a href="https://github.com/AEX0TIC/Ronin-bar/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AEX0TIC/Ronin-bar?style=flat-square&color=d1263b"></a>
     <a href="https://github.com/AEX0TIC/Ronin-bar/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/AEX0TIC/Ronin-bar/total?style=flat-square&color=0a0a0c"></a>
-    <a href="https://github.com/AEX0TIC/Ronin-bar/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/AEX0TIC/Ronin-bar/ci.yml?style=flat-square&label=ci"></a>
+    <a href="https://github.com/AEX0TIC/Ronin-bar/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/AEX0TIC/Ronin-bar/ci.yml?branch=main&event=push&style=flat-square&label=ci"></a>
     <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0a0a0c?style=flat-square">
     <img alt="Written in Rust" src="https://img.shields.io/badge/Rust-1.87%2B-0a0a0c?style=flat-square&logo=rust">
     <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-0a0a0c?style=flat-square"></a>
