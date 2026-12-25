@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in Ronin Bar doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please check the [open issues](https://github.com/AEX0TIC/Ronin-bar/issues) first, in case it's already there.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+      description: The shortest way to see the problem, one step per line.
+      placeholder: |
+        1. Maximise Chrome
+        2. Close a tab
+        3. The bar comes down
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ronin Bar version
+      description: Settings › Updates shows it, for example "Ronin Bar 1.1.6".
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: input
+    id: monitors
+    attributes:
+      label: Monitors and scaling
+      description: How many monitors, and their display scale (Settings › System › Display).
+      placeholder: "2 monitors: 1920×1080 at 100%, 2560×1440 at 125%"
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshot or recording
+      description: Drag a picture or a short video here. Anything visible is much quicker to fix with one.

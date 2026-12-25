@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea for something Ronin Bar could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The thing you're trying to get done, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: What you'd click or see. A sketch or a screenshot of another app helps.
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else
