@@ -1,0 +1,16 @@
+# Once a month GitHub opens one pull request that updates the actions the workflows use
+# (checkout, upload-artifact). They are pinned to a commit with the version in a comment;
+# Dependabot keeps both in step. CI runs on its pull request; merge it when CI is green.
+# Cargo crates are left alone: those updates are made by hand and tried on Windows first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 2
